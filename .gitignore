@@ -16,7 +16,7 @@
 # next.js
 /.next/
 /out/
-
+/.agents/
 # production
 /build
 
@@ -40,3 +40,7 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 .mcp.json
+
+# skills de agentes (npx skills add)
+.agents/
+skills-lock.json
