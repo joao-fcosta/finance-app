@@ -2,9 +2,10 @@
 
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
 import { obterPerfil, type Perfil } from '@/app/actions'
 import Icon from '@/app/components/Icon'
+import { assinarInstalacao, ehIOS, instalar, podeInstalar, rodandoInstalado } from '@/app/lib/instalacao'
 import { supabase } from '@/app/lib/supabase'
 
 /** Botão do usuário no topo: conta Google conectada e "Sair". */
@@ -16,6 +17,8 @@ export default function MenuPerfil() {
   const menuId = useId()
   const raizRef = useRef<HTMLDivElement>(null)
   const router = useRouter()
+  const conviteDisponivel = useSyncExternalStore(assinarInstalacao, podeInstalar, () => false)
+  const [instrucoesIOS, setInstrucoesIOS] = useState(false)
 
   useEffect(() => {
     let cancelado = false
@@ -55,6 +58,18 @@ export default function MenuPerfil() {
     }
     router.replace('/login')
     router.refresh()
+  }
+
+  // Só calculado com o menu aberto (no navegador), então não afeta a hidratação.
+  const mostrarInstalar = aberto && !rodandoInstalado() && (conviteDisponivel || ehIOS())
+
+  const instalarApp = async () => {
+    if (conviteDisponivel) {
+      setAberto(false)
+      await instalar()
+    } else {
+      setInstrucoesIOS((v) => !v)
+    }
   }
 
   const iniciais = (perfil?.nome ?? perfil?.email ?? '')
@@ -107,6 +122,25 @@ export default function MenuPerfil() {
             <Icon name="tag" size={16} />
             Categorias
           </Link>
+          {mostrarInstalar && (
+            <>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => void instalarApp()}
+                aria-expanded={conviteDisponivel ? undefined : instrucoesIOS}
+                className="flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-left text-sm font-semibold text-emerald-700 transition hover:bg-emerald-50 dark:text-emerald-400 dark:hover:bg-emerald-950/40"
+              >
+                <Icon name="plus" size={16} />
+                Instalar app
+              </button>
+              {instrucoesIOS && !conviteDisponivel && (
+                <p className="mx-3 mb-2 rounded-xl bg-slate-100 px-3 py-2 text-xs leading-relaxed text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                  No Safari, toque em <strong>Compartilhar</strong> (quadrado com seta) e depois em <strong>Adicionar à Tela de Início</strong>.
+                </p>
+              )}
+            </>
+          )}
           <button
             type="button"
             role="menuitem"

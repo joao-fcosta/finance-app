@@ -57,6 +57,9 @@ Toda despesa pode ser marcada como paga e toda receita como recebida, com a data
 **Categorias cadastráveis:**
 Cada pessoa cria as próprias categorias de despesa (ex.: Mercado, Moradia, Pets), direto no formulário ("+ Nova") ou na tela *Categorias* (menu do perfil). Dá para renomear, arquivar (some das opções, mas o histórico continua) e excluir, movendo os lançamentos para outra categoria. Quem começa do zero recebe Moradia, Alimentação, Transporte, Saúde, Lazer, Educação e Outros.
 
+**Instalável (PWA):**
+No Android/Chrome, use "Instalar app" no menu do perfil (ou o aviso do navegador); no iPhone, Compartilhar → Adicionar à Tela de Início. Abre em tela cheia, com ícone próprio e atalhos para Lançamentos e Cartões. Sem internet, mostra uma página "Sem conexão": os dados financeiros nunca ficam em cache, para não exibir saldo desatualizado.
+
 **Navegação mensal, tema claro e escuro, mobile first e login com Google.**
 
 ---
