@@ -175,6 +175,8 @@ npm run build
   - pagamento parcial e total de faturas;
   - paridade do cálculo de fatura entre SQL e TypeScript.
 
+**CI:** a cada push na `main` e em pull requests, o GitHub Actions ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) roda lint, checagem de tipos, todos os testes, o build e o `npm audit` das dependências de produção.
+
 ---
 
 ## Deploy

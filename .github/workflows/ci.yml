@@ -1,0 +1,58 @@
+# CI: lint, tipos, testes (unitários + SQL em PGlite) e build a cada push
+# na main e em pull requests. A Vercel continua fazendo o deploy; este
+# workflow avisa (e bloqueia PRs, se a proteção de branch exigir) quando
+# algo quebra.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+# Um push novo cancela a execução anterior do mesmo branch/PR.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verificar:
+    name: Lint, tipos, testes e build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Instalar dependências
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Tipos
+        run: |
+          npx next typegen
+          npx tsc --noEmit
+
+      - name: Testes
+        run: npm test
+
+      - name: Build
+        run: npm run build
+        env:
+          # Valores fictícios: o build só precisa que existam (a página de
+          # login cria o cliente do Supabase); nenhuma chamada é feita.
+          NEXT_PUBLIC_SUPABASE_URL: https://exemplo.supabase.co
+          NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: sb_publishable_ficticia
+          NEXT_TELEMETRY_DISABLED: '1'
+
+      - name: Dependências de produção sem vulnerabilidades altas
+        run: npm audit --omit=dev --audit-level=high
