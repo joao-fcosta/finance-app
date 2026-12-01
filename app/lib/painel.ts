@@ -44,8 +44,22 @@ const valor = (t: Pick<TransacaoPainel, 'valor_real' | 'valor_estimado'>) =>
 
 const restante = (f: Pick<FaturaPainel, 'totalCentavos' | 'pagoCentavos'>) => Math.max(0, f.totalCentavos - f.pagoCentavos)
 
+/**
+ * Receita já recebida: marcada como recebida, ou registro antigo sem
+ * status (de antes do controle de recebimento; conta como recebida).
+ */
+export function receitaRecebida(t: Pick<TransacaoPainel, 'status_pagamento'>): boolean {
+  return t.status_pagamento !== 'pendente'
+}
+
 export interface ResumoMes {
+  /** Todas as receitas do mês (recebidas ou não). */
   receitasCentavos: number
+  /** Receitas já recebidas. */
+  recebidoCentavos: number
+  /** Receitas ainda não recebidas. */
+  aReceberCentavos: number
+  receitasPendentes: number
   /** Todas as despesas do mês, inclusive compras no cartão (mês da fatura). */
   despesasCentavos: number
   /** receitas − despesas. */
@@ -54,7 +68,7 @@ export interface ResumoMes {
   pagoCentavos: number
   /** Contas pendentes (fora do cartão) + saldo das faturas do mês. */
   aPagarCentavos: number
-  /** receitas − pago. */
+  /** recebido − pago. */
   disponivelCentavos: number
   contasPendentes: number
   faturasEmAbertoCentavos: number
@@ -63,6 +77,8 @@ export interface ResumoMes {
 
 export function resumirMes(transacoes: TransacaoPainel[], faturasDoMes: FaturaPainel[]): ResumoMes {
   let receitas = 0
+  let recebido = 0
+  let receitasPendentes = 0
   let despesas = 0
   let pagoContas = 0
   let aPagarContas = 0
@@ -74,6 +90,8 @@ export function resumirMes(transacoes: TransacaoPainel[], faturasDoMes: FaturaPa
 
     if (t.tipo === 'receita') {
       receitas += v
+      if (receitaRecebida(t)) recebido += v
+      else receitasPendentes += 1
       continue
     }
 
@@ -95,11 +113,14 @@ export function resumirMes(transacoes: TransacaoPainel[], faturasDoMes: FaturaPa
 
   return {
     receitasCentavos: receitas,
+    recebidoCentavos: recebido,
+    aReceberCentavos: receitas - recebido,
+    receitasPendentes,
     despesasCentavos: despesas,
     saldoPrevistoCentavos: receitas - despesas,
     pagoCentavos: pagoContas + pagoFaturas,
     aPagarCentavos: aPagarContas + restanteFaturas,
-    disponivelCentavos: receitas - pagoContas - pagoFaturas,
+    disponivelCentavos: recebido - pagoContas - pagoFaturas,
     contasPendentes,
     faturasEmAbertoCentavos: restanteFaturas,
     porCategoria,

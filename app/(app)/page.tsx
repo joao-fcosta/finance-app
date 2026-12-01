@@ -6,11 +6,12 @@ import { buscarPainel, type Painel } from '@/app/actions';
 import { useApp } from '@/app/components/AppShell';
 import BadgeSituacao from '@/app/components/BadgeSituacao';
 import Icon, { type IconName } from '@/app/components/Icon';
+import MenuPerfil from '@/app/components/MenuPerfil';
 import { formatarDataPagamento, useOperacoesTransacao } from '@/app/components/useOperacoesTransacao';
 import { ROTULO_STATUS_FATURA } from '@/app/lib/cartoes';
 import { compararDatas, descreverPrazo, formatarDataCurta } from '@/app/lib/datas';
 import { adicionarMeses, formatarMes, formatarMesCurto, mesCorrente, normalizarMes } from '@/app/lib/meses';
-import { formatarCentavos, reaisParaCentavos } from '@/app/lib/money';
+import { centavosParaReais, formatarCentavos, reaisParaCentavos } from '@/app/lib/money';
 import type { Compromisso, OrigemCompromisso } from '@/app/lib/painel';
 import { situacaoParcela } from '@/app/lib/parcelamentos';
 import { CATEGORIAS, nomeCategoria, type TipoTransacao, type Transacao } from '@/app/lib/types';
@@ -86,28 +87,37 @@ function LinhaTransacao({ transacao, ultima, mesHoje, pagando, onEditar, onExclu
   const ehParcela = !!transacao.parcelamento_id;
   const ehRecorrente = !!transacao.recorrencia_id;
   const paga = transacao.status_pagamento === 'pago';
+  // Receita sem status (anterior ao controle de recebimento) conta como recebida.
+  const quitada = paga || (receita && transacao.status_pagamento === null);
+  const aReceber = receita && !quitada;
   // Parcelas e recorrentes mostram sempre a situação; avulsas, só quando pagas.
   const situacao = !receita && (ehParcela || ehRecorrente || paga) ? situacaoParcela(transacao, mesHoje) : null;
+  const valorDiferente = transacao.valor_real !== null && Number(transacao.valor_real) !== Number(transacao.valor_estimado);
+  const rotuloQuitada = receita ? 'recebida' : 'paga';
 
   const detalhes = [
     receita ? null : nomeCategoria(transacao.categoria_id) || 'Despesa',
     ehRecorrente ? 'Recorrente' : ehParcela ? 'Parcela' : null,
     transacao.data_vencimento ? `vence ${formatarDataCurta(transacao.data_vencimento)}` : null,
+    valorDiferente ? `previsto ${formatarCentavos(reaisParaCentavos(Number(transacao.valor_estimado)))}` : null,
+    paga && transacao.pago_em ? `${rotuloQuitada} em ${formatarDataPagamento(transacao.pago_em)}` : null,
   ].filter(Boolean).join(' · ');
 
   return (
-    <div className={`flex items-center gap-3 px-4 py-3.5 ${!ultima ? 'border-b border-slate-100 dark:border-slate-800' : ''} ${paga ? 'opacity-70' : ''}`}>
+    <div className={`flex items-center gap-3 px-4 py-3.5 ${!ultima ? 'border-b border-slate-100 dark:border-slate-800' : ''} ${paga && !receita ? 'opacity-70' : ''}`}>
       <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl ${receita ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-400' : COR_ORIGEM[ehRecorrente ? 'recorrente' : ehParcela ? 'parcela' : 'avulsa']}`}>
         <Icon name={ehParcela ? 'layers' : ehRecorrente ? 'repeat' : receita ? 'arrow-down-left' : 'arrow-up-right'} size={18} />
       </div>
       <div className="min-w-0 flex-1">
-        <p className={`truncate text-sm font-semibold ${paga ? 'line-through decoration-slate-400' : ''}`}>{transacao.nome}</p>
+        <p className={`truncate text-sm font-semibold ${paga && !receita ? 'line-through decoration-slate-400' : ''}`}>{transacao.nome}</p>
         <p className="mt-1 flex min-w-0 items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
           {situacao && <BadgeSituacao situacao={situacao} />}
-          <span className="truncate">
-            {detalhes}
-            {paga && transacao.pago_em ? ` · paga em ${formatarDataPagamento(transacao.pago_em)}` : ''}
-          </span>
+          {aReceber && (
+            <span className="inline-flex shrink-0 items-center rounded-md bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-700 dark:bg-amber-950/50 dark:text-amber-400">
+              A receber
+            </span>
+          )}
+          <span className="truncate">{detalhes}</span>
         </p>
       </div>
       <div className="flex shrink-0 flex-col items-end gap-1.5">
@@ -115,19 +125,17 @@ function LinhaTransacao({ transacao, ultima, mesHoje, pagando, onEditar, onExclu
           {receita ? '+' : '−'}{formatarCentavos(valorCentavos(transacao))}
         </p>
         <div className="flex items-center gap-0.5">
-          {!receita && (
-            <button
-              type="button"
-              onClick={onPagamento}
-              disabled={pagando}
-              aria-pressed={paga}
-              aria-label={paga ? `Desfazer pagamento de ${transacao.nome}` : `Marcar ${transacao.nome} como paga`}
-              title={paga ? 'Desfazer pagamento' : 'Marcar como paga'}
-              className={`flex h-9 w-9 items-center justify-center rounded-lg transition disabled:opacity-50 ${paga ? 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:text-emerald-400' : 'text-slate-400 hover:bg-emerald-50 hover:text-emerald-700 dark:hover:bg-slate-800 dark:hover:text-emerald-400'}`}
-            >
-              <Icon name="check" size={16} />
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={onPagamento}
+            disabled={pagando}
+            aria-pressed={quitada}
+            aria-label={quitada ? `${transacao.nome}: ${rotuloQuitada}. Ajustar valor ou desfazer` : `Marcar ${transacao.nome} como ${rotuloQuitada}`}
+            title={quitada ? 'Ajustar valor ou desfazer' : `Marcar como ${rotuloQuitada}`}
+            className={`flex h-9 w-9 items-center justify-center rounded-lg transition disabled:opacity-50 ${quitada ? 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:text-emerald-400' : 'text-slate-400 hover:bg-emerald-50 hover:text-emerald-700 dark:hover:bg-slate-800 dark:hover:text-emerald-400'}`}
+          >
+            <Icon name="check" size={16} />
+          </button>
           <button type="button" onClick={onEditar} aria-label={`Editar ${transacao.nome}`} title="Editar" className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-400 transition hover:bg-sky-50 hover:text-sky-700 dark:hover:bg-slate-800 dark:hover:text-sky-400">
             <Icon name="pencil" size={15} />
           </button>
@@ -291,9 +299,7 @@ export default function Dashboard() {
             </span>
             <h1 className="text-xl font-extrabold tracking-tight">Finance</h1>
           </div>
-          <div className="flex h-10 w-10 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-500 dark:border-slate-800 dark:bg-slate-900">
-            <Icon name="user" size={18} />
-          </div>
+          <MenuPerfil />
         </header>
 
         {/* Navegação mensal */}
@@ -360,16 +366,30 @@ export default function Dashboard() {
           <h2 className="mt-2 break-words text-3xl font-bold tracking-tight tabular-nums">
             {resumo ? formatarCentavos(resumo.disponivelCentavos) : '—'}
           </h2>
-          <p className="mt-1 text-xs text-emerald-50/80">Receitas do mês menos o que já foi pago</p>
-          <div className="mt-4 flex items-center justify-between rounded-2xl bg-white/15 px-3 py-2 text-xs">
-            <span>Previsto para o fim do mês</span>
-            <strong className="tabular-nums">{resumo ? formatarCentavos(resumo.saldoPrevistoCentavos) : '—'}</strong>
+          <p className="mt-1 text-xs text-emerald-50/80">O que já entrou no mês menos o que já foi pago</p>
+          <div className="mt-4 space-y-1 rounded-2xl bg-white/15 px-3 py-2 text-xs">
+            {resumo && resumo.aReceberCentavos > 0 && (
+              <div className="flex items-center justify-between">
+                <span>A receber ({resumo.receitasPendentes})</span>
+                <strong className="tabular-nums">{formatarCentavos(resumo.aReceberCentavos)}</strong>
+              </div>
+            )}
+            <div className="flex items-center justify-between">
+              <span>Previsto para o fim do mês</span>
+              <strong className="tabular-nums">{resumo ? formatarCentavos(resumo.saldoPrevistoCentavos) : '—'}</strong>
+            </div>
           </div>
         </section>
 
         {/* 2-5. Indicadores */}
         <section className="mb-5 grid grid-cols-2 gap-3">
-          <Indicador rotulo="Receitas" valor={resumo ? formatarCentavos(resumo.receitasCentavos) : '—'} icone="arrow-down-left" cor="bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-400" />
+          <Indicador
+            rotulo="Receitas"
+            valor={resumo ? formatarCentavos(resumo.receitasCentavos) : '—'}
+            detalhe={resumo && resumo.receitasCentavos > 0 ? (resumo.aReceberCentavos > 0 ? `${formatarCentavos(resumo.recebidoCentavos)} recebido` : 'tudo recebido') : undefined}
+            icone="arrow-down-left"
+            cor="bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-400"
+          />
           <Indicador
             rotulo="Despesas"
             valor={resumo ? formatarCentavos(resumo.despesasCentavos) : '—'}
@@ -412,7 +432,7 @@ export default function Dashboard() {
                     compromisso={c}
                     hoje={painel.hoje}
                     pagando={operacoes.pagandoId === c.id}
-                    onPagar={() => operacoes.alternarPagamento({ id: c.id, nome: c.nome, parcelamento_id: null, numero_parcela: null, status_pagamento: 'pendente', pago_em: null })}
+                    onPagar={() => operacoes.alternarPagamento({ id: c.id, nome: c.nome, parcelamento_id: null, numero_parcela: null, status_pagamento: 'pendente', pago_em: null, tipo: 'despesa', valor_estimado: centavosParaReais(c.valorCentavos), valor_real: null })}
                   />
                 ))}
               </ul>

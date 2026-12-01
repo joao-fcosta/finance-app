@@ -61,7 +61,7 @@ interface TransactionModalProps {
   parcelasFuturasAfetadas?: number
 }
 
-type Campo = 'nome' | 'valor' | 'mes' | 'categoria' | 'parcelas' | 'dataInicio' | 'dataFim' | 'intervalo' | 'cartao' | 'dataCompra'
+type Campo = 'nome' | 'valor' | 'mes' | 'categoria' | 'parcelas' | 'dataInicio' | 'dataFim' | 'intervalo' | 'cartao' | 'dataCompra' | 'vencimento'
 type Erros = Partial<Record<Campo, string>>
 
 const MIN_PARCELAS = 2
@@ -124,6 +124,7 @@ export default function TransactionModal({
   )
   const [categoriaId, setCategoriaId] = useState<number>(edicao?.categoria_id ?? 1)
   const [mes, setMes] = useState(edicao?.mes_referencia ?? mesAtual)
+  const [vencimento, setVencimento] = useState(edicao?.data_vencimento ?? '')
   const [modo, setModo] = useState<ModoLancamento>(() =>
     edicao ? 'unica' : modoInicial === 'parcelada' && tipoInicial !== 'despesa' ? 'unica' : modoInicial
   )
@@ -170,6 +171,31 @@ export default function TransactionModal({
   })()
   // Parcela paga: valor e mês só mudam depois de desfazer o pagamento.
   const valorEMesBloqueados = parcelaPaga
+  // Vencimento: despesa única fora do cartão (nova ou editada) e
+  // ocorrências de recorrência. Parcelas seguem o parcelamento.
+  const mostrarVencimento = ehDespesa && !credito && !recorrente && !parcelado && !ehParcela && !compraNoCartaoEditada
+  const vencimentoObrigatorio = ehOcorrencia
+
+  /** Troca o mês mantendo o dia do vencimento (ajustado ao tamanho do mês). */
+  const alterarMes = (novo: string) => {
+    setMes(novo)
+    limparErro('mes')
+    const valido = normalizarMes(novo)
+    if (valido && dataValida(vencimento) && !vencimento.startsWith(valido)) {
+      const [ano, numero] = valido.split('-').map(Number)
+      setVencimento(dataNoMes(ano, numero, partes(vencimento).dia))
+    }
+  }
+
+  /** O mês acompanha a data de vencimento escolhida. */
+  const alterarVencimento = (data: string) => {
+    setVencimento(data)
+    limparErro('vencimento')
+    if (dataValida(data) && !data.startsWith(mes)) {
+      setMes(data.slice(0, 7))
+      limparErro('mes')
+    }
+  }
 
   /* Foco automático no campo principal. */
   useEffect(() => {
@@ -256,6 +282,11 @@ export default function TransactionModal({
       novos.mes = 'Escolha um mês válido.'
     }
 
+    if (mostrarVencimento) {
+      if (vencimento && !dataValida(vencimento)) novos.vencimento = 'Data de vencimento inválida.'
+      else if (!vencimento && vencimentoObrigatorio) novos.vencimento = 'Informe a data de vencimento.'
+    }
+
     if (credito && !cartaoSelecionado) {
       novos.cartao = cartoesAtivos.length ? 'Escolha o cartão.' : 'Cadastre um cartão em Cartões para lançar no crédito.'
     }
@@ -287,6 +318,7 @@ export default function TransactionModal({
     else if (lista.intervalo) document.getElementById('campo-intervalo')?.focus()
     else if (lista.dataFim) document.getElementById('campo-data-fim')?.focus()
     else if (lista.dataCompra) document.getElementById('campo-data-compra')?.focus()
+    else if (lista.vencimento) document.getElementById('campo-vencimento')?.focus()
     else if (lista.parcelas) parcelasRef.current?.focus()
   }
 
@@ -304,6 +336,7 @@ export default function TransactionModal({
               mesReferencia: mes,
               categoriaId: ehDespesa ? categoriaId : undefined,
               escopo: ehParcela ? escopo : undefined,
+              dataVencimento: mostrarVencimento ? vencimento || null : undefined,
             })
           : recorrente
             ? await criarRecorrencia({
@@ -336,6 +369,7 @@ export default function TransactionModal({
                   categoriaId: ehDespesa ? categoriaId : undefined,
                   parcelas: parcelado ? quantidadeParcelas : 1,
                   formaPagamento: ehDespesa && forma && forma !== 'credito' ? forma : null,
+                  dataVencimento: mostrarVencimento ? vencimento || null : null,
                 })
 
       if (!resultado.ok) {
@@ -874,10 +908,7 @@ export default function TransactionModal({
                 id="campo-mes"
                 type="month"
                 value={mes}
-                onChange={(e) => {
-                  setMes(e.target.value)
-                  limparErro('mes')
-                }}
+                onChange={(e) => alterarMes(e.target.value)}
                 disabled={valorEMesBloqueados || compraNoCartaoEditada}
                 aria-invalid={!!erros.mes}
                 aria-describedby={erros.mes ? 'erro-mes' : undefined}
@@ -885,6 +916,42 @@ export default function TransactionModal({
               />
               {erros.mes && <p id="erro-mes" className="mt-1.5 text-xs font-medium text-rose-600 dark:text-rose-400">{erros.mes}</p>}
             </div>
+            )}
+
+            {/* Vencimento */}
+            {mostrarVencimento && (
+              <div>
+                <div className="mb-1.5 flex items-baseline justify-between gap-2">
+                  <label htmlFor="campo-vencimento" className="text-sm font-semibold text-slate-700 dark:text-slate-200">
+                    Vence em {!vencimentoObrigatorio && <span className="font-normal text-slate-400">(opcional)</span>}
+                  </label>
+                  {vencimento && !vencimentoObrigatorio && (
+                    <button
+                      type="button"
+                      onClick={() => alterarVencimento('')}
+                      className="text-xs font-bold text-slate-500 hover:text-rose-600 dark:text-slate-400"
+                    >
+                      Remover data
+                    </button>
+                  )}
+                </div>
+                <input
+                  id="campo-vencimento"
+                  type="date"
+                  value={vencimento}
+                  onChange={(e) => alterarVencimento(e.target.value)}
+                  aria-invalid={!!erros.vencimento}
+                  aria-describedby={erros.vencimento ? 'erro-vencimento' : 'ajuda-vencimento'}
+                  className={`${classeCampo} ${bordaCampo(erros.vencimento)}`}
+                />
+                {erros.vencimento ? (
+                  <p id="erro-vencimento" className="mt-1.5 text-xs font-medium text-rose-600 dark:text-rose-400">{erros.vencimento}</p>
+                ) : (
+                  <p id="ajuda-vencimento" className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">
+                    Com data, a conta aparece em Próximos vencimentos e avisa quando atrasar.
+                  </p>
+                )}
+              </div>
             )}
 
             {compraNoCartaoEditada && (

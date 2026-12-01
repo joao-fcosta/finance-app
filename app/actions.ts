@@ -143,6 +143,27 @@ async function obterContexto() {
   return { supabase, user: { id: usuarioId } }
 }
 
+export interface Perfil {
+  nome: string | null
+  email: string | null
+  avatarUrl: string | null
+}
+
+/** Dados da conta Google exibidos no menu de perfil (do próprio JWT). */
+export async function obterPerfil(): Promise<Perfil> {
+  const supabase = await criarSupabase()
+  const { data } = await supabase.auth.getClaims()
+  const claims = data?.claims
+  const meta = (claims?.user_metadata ?? {}) as Record<string, unknown>
+  const texto = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null)
+
+  return {
+    nome: texto(meta.full_name) ?? texto(meta.name),
+    email: texto(claims?.email),
+    avatarUrl: texto(meta.avatar_url) ?? texto(meta.picture),
+  }
+}
+
 function validarNome(nome: string) {
   const limpo = nome.trim()
 
@@ -207,9 +228,21 @@ interface NovaTransacao {
   parcelas?: number
   /** Pix, débito ou dinheiro. Crédito usa registrarCompraCartao. */
   formaPagamento?: Exclude<FormaPagamentoTransacao, 'credito'> | null
+  /** Data de vencimento "YYYY-MM-DD" (opcional; só despesa única). */
+  dataVencimento?: string | null
 }
 
 const FORMAS_SEM_CARTAO = ['dinheiro', 'pix', 'debito']
+
+/** Vencimento opcional: data válida e dentro do mês de referência. */
+function validarVencimento(data: string | null | undefined, mesReferencia: string): DataISO | null {
+  if (!data) return null
+  const valida = validarData(data, 'Data de vencimento inválida.')
+  if (valida.slice(0, 7) !== mesReferencia) {
+    throw new ErroValidacao('O vencimento deve ser no mês de referência.')
+  }
+  return valida
+}
 
 export async function adicionarTransacao(
   dados: NovaTransacao
@@ -239,6 +272,8 @@ export async function adicionarTransacao(
      * Transação simples
      */
     if (quantidade === 1) {
+      const dataVencimento = dados.tipo === 'despesa' ? validarVencimento(dados.dataVencimento, mesReferencia) : null
+
       const { error } = await supabase.from('transacoes').insert({
         usuario_id: user.id,
         nome,
@@ -248,6 +283,7 @@ export async function adicionarTransacao(
         categoria_id: categoriaId,
         parcelamento_id: null,
         numero_parcela: null,
+        data_vencimento: dataVencimento,
         ...(formaPagamento ? { forma_pagamento: formaPagamento } : {}),
       })
 
@@ -328,6 +364,11 @@ interface AtualizacaoTransacao {
   mesReferencia: string
   categoriaId?: number
   escopo?: EscopoEdicao
+  /**
+   * Vencimento "YYYY-MM-DD". Despesa avulsa: null remove a data.
+   * Ocorrência de recorrência: null/ausente mantém o dia, ajustado ao mês.
+   */
+  dataVencimento?: string | null
 }
 
 export async function atualizarTransacao(
@@ -359,10 +400,18 @@ export async function atualizarTransacao(
       )
     }
 
-    // Ocorrência movida de mês: o vencimento acompanha (mesmo dia, ajustado
-    // ao tamanho do mês). Edição individual não altera a recorrência.
+    const despesaAvulsa =
+      transacao.tipo === 'despesa' && !transacao.recorrencia_id && !transacao.parcelamento_id && !transacao.fatura_id
+    const vencimentoEditavel = despesaAvulsa || !!transacao.recorrencia_id
+
     let dataVencimento: string | null = transacao.data_vencimento ?? null
-    if (dataVencimento && dataVencimento.slice(0, 7) !== mesReferencia) {
+    if (despesaAvulsa && dados.dataVencimento !== undefined) {
+      dataVencimento = validarVencimento(dados.dataVencimento, mesReferencia)
+    } else if (transacao.recorrencia_id && dados.dataVencimento) {
+      dataVencimento = validarVencimento(dados.dataVencimento, mesReferencia)
+    } else if (dataVencimento && dataVencimento.slice(0, 7) !== mesReferencia) {
+      // Movida de mês: o vencimento acompanha (mesmo dia, ajustado ao
+      // tamanho do mês). Edição individual não altera a recorrência.
       const [ano, mes] = mesReferencia.split('-').map(Number)
       dataVencimento = dataNoMes(ano, mes, partes(dataVencimento).dia)
     }
@@ -402,7 +451,7 @@ export async function atualizarTransacao(
         valor_estimado: centavosParaReais(valorCentavos),
         mes_referencia: mesReferencia,
         categoria_id: categoriaId,
-        ...(transacao.recorrencia_id ? { data_vencimento: dataVencimento } : {}),
+        ...(vencimentoEditavel ? { data_vencimento: dataVencimento } : {}),
       })
       .eq('id', dados.id)
       .eq('usuario_id', user.id)
@@ -476,10 +525,12 @@ export async function definirPagamento(
       .update({
         status_pagamento: pago ? 'pago' : 'pendente',
         pago_em: pagoEm,
+        // Desfazer também descarta o valor efetivamente pago/recebido.
+        ...(pago ? {} : { valor_real: null }),
       })
       .eq('id', id)
       .eq('usuario_id', user.id)
-      .select('id')
+      .select('id, tipo')
 
     if (error) {
       return { ok: false, erro: mensagemDoBanco(error, 'Não foi possível atualizar o pagamento.') }
@@ -489,12 +540,64 @@ export async function definirPagamento(
       return { ok: false, erro: 'Transação não encontrada.' }
     }
 
+    const receita = data[0].tipo === 'receita'
+
     return {
       ok: true,
-      mensagem: pago ? 'Marcada como paga.' : 'Pagamento desfeito.',
+      mensagem: receita
+        ? pago ? 'Marcada como recebida.' : 'Recebimento desfeito.'
+        : pago ? 'Marcada como paga.' : 'Pagamento desfeito.',
       dados: { pagoEm },
     }
   }, 'Não foi possível atualizar o pagamento.')
+}
+
+/**
+ * Valor efetivamente pago (despesa) ou recebido (receita), quando difere
+ * do previsto. Igual ao previsto → valor_real fica vazio. Só para
+ * transações pagas/recebidas (receitas antigas sem status contam como
+ * recebidas). Compras no cartão são ajustadas pela fatura.
+ */
+export async function registrarValorPago(id: string, valorCentavos: number): Promise<Resultado> {
+  return executar(async () => {
+    const { supabase, user } = await obterContexto()
+    const centavos = validarCentavos(valorCentavos)
+
+    const { data: transacao, error: buscaError } = await supabase
+      .from('transacoes')
+      .select('id, tipo, valor_estimado, status_pagamento, fatura_id')
+      .eq('id', id)
+      .eq('usuario_id', user.id)
+      .maybeSingle()
+
+    if (buscaError || !transacao) {
+      return { ok: false, erro: 'Transação não encontrada.' }
+    }
+
+    const receita = transacao.tipo === 'receita'
+    const quitada = transacao.status_pagamento === 'pago' || (receita && transacao.status_pagamento === null)
+
+    if (transacao.fatura_id) {
+      throw new ErroValidacao('Compras no cartão são pagas pela fatura.')
+    }
+    if (!quitada) {
+      throw new ErroValidacao(receita ? 'Marque a receita como recebida primeiro.' : 'Marque a conta como paga primeiro.')
+    }
+
+    const igualAoPrevisto = centavos === reaisParaCentavos(Number(transacao.valor_estimado))
+
+    const { error } = await supabase
+      .from('transacoes')
+      .update({ valor_real: igualAoPrevisto ? null : centavosParaReais(centavos) })
+      .eq('id', id)
+      .eq('usuario_id', user.id)
+
+    if (error) {
+      return { ok: false, erro: mensagemDoBanco(error, 'Não foi possível salvar o valor.') }
+    }
+
+    return { ok: true, mensagem: receita ? 'Valor recebido atualizado.' : 'Valor pago atualizado.' }
+  }, 'Não foi possível salvar o valor.')
 }
 
 /*

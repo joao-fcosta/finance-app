@@ -14,7 +14,7 @@ import {
 } from 'react'
 import { listarCartoes } from '@/app/actions'
 import Icon, { type IconName } from '@/app/components/Icon'
-import Toast, { useToast } from '@/app/components/Toast'
+import Toast, { useToast, type AcaoToast } from '@/app/components/Toast'
 import TransactionModal, { type ModoLancamento, type TransacaoEditavel } from '@/app/components/TransactionModal'
 import { mesCorrente } from '@/app/lib/meses'
 import type { FormaPagamento } from '@/app/lib/cartoes'
@@ -41,7 +41,7 @@ export interface OpcoesLancamento {
 }
 
 interface ContextoApp {
-  mostrar: (texto: string, tipo?: 'sucesso' | 'erro') => void
+  mostrar: (texto: string, tipo?: 'sucesso' | 'erro', acao?: AcaoToast) => void
   abrirLancamento: (opcoes?: OpcoesLancamento) => void
   /** Informa que dados mudaram; as telas recarregam. */
   notificarAlteracao: () => void
@@ -49,7 +49,7 @@ interface ContextoApp {
   /** Mês visualizado no dashboard (padrão dos novos lançamentos). */
   mesSelecionado: string
   setMesSelecionado: (mes: string) => void
-  /** Cartões do usuário (vazio se a FASE 3 não estiver no banco). */
+  /** Cartões do usuário. */
   cartoes: Cartao[]
 }
 

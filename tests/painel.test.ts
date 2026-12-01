@@ -41,7 +41,7 @@ describe('resumo do mês — sem contagem duplicada', () => {
   // Novembro: salário 3000; aluguel 1000 pago; internet 100 pendente;
   // compras no cartão 300 + 200 na fatura de nov (total 500, pago 200).
   const transacoes = [
-    t({ tipo: 'receita', nome: 'Salário', valor_estimado: 3000, categoria_id: null }),
+    t({ tipo: 'receita', nome: 'Salário', valor_estimado: 3000, categoria_id: null, status_pagamento: 'pago' }),
     t({ nome: 'Aluguel', valor_estimado: 1000, status_pagamento: 'pago' }),
     t({ nome: 'Internet', valor_estimado: 100, recorrencia_id: 'r1', data_vencimento: '2026-11-15' }),
     t({ nome: 'Mercado', valor_estimado: 300, fatura_id: 'f1', categoria_id: 1 }),
@@ -77,6 +77,32 @@ describe('resumo do mês — sem contagem duplicada', () => {
     const paga = resumirMes(transacoes, [fatura({ totalCentavos: 50000, pagoCentavos: 50000 })])
     expect(paga.faturasEmAbertoCentavos).toBe(0)
     expect(paga.pagoCentavos + paga.aPagarCentavos).toBe(paga.despesasCentavos)
+  })
+})
+
+describe('receitas recebidas e a receber', () => {
+  const receita = (campos: Partial<TransacaoPainel>) => t({ tipo: 'receita', categoria_id: null, ...campos })
+  const r = resumirMes(
+    [
+      receita({ nome: 'Salário', valor_estimado: 3000, status_pagamento: 'pago' }),
+      receita({ nome: 'Freela', valor_estimado: 800, status_pagamento: 'pendente' }),
+      receita({ nome: 'Antiga', valor_estimado: 200, status_pagamento: null }), // sem status: recebida
+      receita({ nome: 'Reembolso', valor_estimado: 50, valor_real: 45, status_pagamento: 'pago' }), // vale o recebido
+      t({ nome: 'Aluguel', valor_estimado: 1000, status_pagamento: 'pago' }),
+    ],
+    []
+  )
+
+  it('disponível = recebido − pago; o pendente fica em "a receber"', () => {
+    expect(r.receitasCentavos).toBe(300000 + 80000 + 20000 + 4500)
+    expect(r.recebidoCentavos).toBe(300000 + 20000 + 4500)
+    expect(r.aReceberCentavos).toBe(80000)
+    expect(r.receitasPendentes).toBe(1)
+    expect(r.disponivelCentavos).toBe(324500 - 100000)
+  })
+
+  it('saldo previsto continua usando todas as receitas', () => {
+    expect(r.saldoPrevistoCentavos).toBe(404500 - 100000)
   })
 })
 

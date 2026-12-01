@@ -3,10 +3,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import Icon from './Icon'
 
+export interface AcaoToast {
+  rotulo: string
+  onClick: () => void
+}
+
 export interface MensagemToast {
   id: number
   texto: string
   tipo: 'sucesso' | 'erro'
+  /** Botão opcional (ex.: "Valor diferente?"). */
+  acao?: AcaoToast
 }
 
 /** Estado de um toast simples, com fechamento automático. */
@@ -14,9 +21,9 @@ export function useToast() {
   const [toast, setToast] = useState<MensagemToast | null>(null)
   const contador = useRef(0)
 
-  const mostrar = useCallback((texto: string, tipo: MensagemToast['tipo'] = 'sucesso') => {
+  const mostrar = useCallback((texto: string, tipo: MensagemToast['tipo'] = 'sucesso', acao?: AcaoToast) => {
     contador.current += 1
-    setToast({ id: contador.current, texto, tipo })
+    setToast({ id: contador.current, texto, tipo, acao })
   }, [])
 
   const fechar = useCallback(() => setToast(null), [])
@@ -34,7 +41,8 @@ export default function Toast({
   useEffect(() => {
     if (!toast) return
 
-    const tempo = window.setTimeout(onFechar, toast.tipo === 'erro' ? 6000 : 3500)
+    // Com botão de ação, fica mais tempo para dar tempo de tocar.
+    const tempo = window.setTimeout(onFechar, toast.tipo === 'erro' || toast.acao ? 6000 : 3500)
     return () => window.clearTimeout(tempo)
   }, [toast, onFechar])
 
@@ -55,6 +63,18 @@ export default function Toast({
             <Icon name={toast.tipo === 'erro' ? 'alert' : 'check'} size={18} />
           </span>
           <span className="flex-1">{toast.texto}</span>
+          {toast.acao && (
+            <button
+              type="button"
+              onClick={() => {
+                toast.acao?.onClick()
+                onFechar()
+              }}
+              className="-my-1 shrink-0 rounded-lg bg-white/15 px-2.5 py-1 text-xs font-bold hover:bg-white/25"
+            >
+              {toast.acao.rotulo}
+            </button>
+          )}
           <button
             type="button"
             onClick={onFechar}

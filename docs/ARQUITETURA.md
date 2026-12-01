@@ -68,12 +68,16 @@ auth.users
 Despesas do mês      = todas as despesas do mês (inclui compras no cartão)
 Pago                 = contas pagas (fora do cartão) + pagamentos das faturas do mês
 A pagar              = contas pendentes (fora do cartão) + saldo das faturas do mês
-Disponível agora     = receitas − pago
+Recebido             = receitas marcadas como recebidas (+ antigas sem status)
+A receber            = receitas − recebido
+Disponível agora     = recebido − pago
 Saldo previsto       = receitas − despesas
 Identidade testada:  pago + a pagar = despesas
 ```
 
-Registros anteriores ao controle de pagamento (`status_pagamento = NULL`) não são presumidos pagos nem atrasados. Eles entram como pendentes só a partir do mês atual; os de meses passados não viram "vencidas".
+Registros anteriores ao controle de pagamento (`status_pagamento = NULL`) não são presumidos pagos nem atrasados. Eles entram como pendentes só a partir do mês atual; os de meses passados não viram "vencidas". Receitas sem status contam como recebidas: são de antes de existir o botão "Recebida".
+
+O valor efetivamente pago ou recebido fica em `valor_real` (vazio quando igual ao previsto) e, quando existe, é o valor usado em todos os totais. Desfazer o pagamento limpa `valor_real`.
 
 ## 4. Recorrências: geração idempotente
 

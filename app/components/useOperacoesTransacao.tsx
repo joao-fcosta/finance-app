@@ -8,10 +8,14 @@ import {
   excluirParcela,
   excluirParcelamento,
   excluirTransacao,
+  registrarValorPago,
   type Resultado,
 } from '@/app/actions'
 import ConfirmDialog, { type AcaoDialogo } from '@/app/components/ConfirmDialog'
-import type { StatusPagamento } from '@/app/lib/types'
+import PagamentoDialog from '@/app/components/PagamentoDialog'
+import type { AcaoToast } from '@/app/components/Toast'
+import { reaisParaCentavos } from '@/app/lib/money'
+import type { StatusPagamento, TipoTransacao } from '@/app/lib/types'
 
 export interface AlvoOperacao {
   id: string
@@ -21,6 +25,15 @@ export interface AlvoOperacao {
   status_pagamento: StatusPagamento
   pago_em: string | null
   recorrencia_id?: string | null
+  /** Para o ajuste do valor pago/recebido. */
+  tipo?: TipoTransacao
+  valor_estimado?: number
+  valor_real?: number | null
+}
+
+/** Paga (despesa) ou recebida (receita; sem status conta como recebida). */
+function estaQuitada(alvo: AlvoOperacao) {
+  return alvo.status_pagamento === 'pago' || (alvo.tipo === 'receita' && alvo.status_pagamento === null)
 }
 
 interface OpcoesParcelamento {
@@ -32,7 +45,7 @@ interface OpcoesParcelamento {
 type Dialogo =
   | { tipo: 'excluir'; alvo: AlvoOperacao; opcoes: OpcoesParcelamento }
   | { tipo: 'excluir-parcelamento'; parcelamentoId: string; nome: string; opcoes: OpcoesParcelamento }
-  | { tipo: 'desfazer-pagamento'; alvo: AlvoOperacao }
+  | { tipo: 'pagamento'; alvo: AlvoOperacao }
   | { tipo: 'cancelar-futuras'; parcelamentoId: string; nome: string; quantidade: number }
 
 export function formatarDataPagamento(iso: string) {
@@ -53,7 +66,7 @@ export function useOperacoesTransacao({
 }: {
   /** Chamado após uma operação bem-sucedida (para recarregar dados). */
   onConcluido: () => void
-  mostrarMensagem: (texto: string, tipo?: 'sucesso' | 'erro') => void
+  mostrarMensagem: (texto: string, tipo?: 'sucesso' | 'erro', acao?: AcaoToast) => void
 }) {
   const [dialogo, setDialogo] = useState<Dialogo | null>(null)
   const [processando, setProcessando] = useState(false)
@@ -92,7 +105,19 @@ export function useOperacoesTransacao({
       try {
         const resultado = await definirPagamento(alvo.id, true)
         if (resultado.ok) {
-          mostrarMensagem(resultado.mensagem)
+          // Atalho para informar o valor real (ex.: conta de luz).
+          const acao: AcaoToast | undefined =
+            alvo.valor_estimado !== undefined
+              ? {
+                  rotulo: 'Valor diferente?',
+                  onClick: () =>
+                    setDialogo({
+                      tipo: 'pagamento',
+                      alvo: { ...alvo, status_pagamento: 'pago', pago_em: resultado.dados?.pagoEm ?? null },
+                    }),
+                }
+              : undefined
+          mostrarMensagem(resultado.mensagem, 'sucesso', acao)
           onConcluido()
         } else {
           mostrarMensagem(resultado.erro, 'erro')
@@ -107,11 +132,11 @@ export function useOperacoesTransacao({
     [mostrarMensagem, onConcluido]
   )
 
-  /** Marca como paga direto; desfazer exige confirmação. */
+  /** Marca como paga direto; se já paga, abre o ajuste de valor/desfazer. */
   const alternarPagamento = useCallback(
     (alvo: AlvoOperacao) => {
-      if (alvo.status_pagamento === 'pago') {
-        setDialogo({ tipo: 'desfazer-pagamento', alvo })
+      if (estaQuitada(alvo)) {
+        setDialogo({ tipo: 'pagamento', alvo })
       } else {
         void marcarComoPaga(alvo)
       }
@@ -144,24 +169,6 @@ export function useOperacoesTransacao({
   let titulo = ''
   let descricao: ReactNode = null
   let acoes: AcaoDialogo[] = []
-
-  if (dialogo?.tipo === 'desfazer-pagamento') {
-    const { alvo } = dialogo
-    titulo = 'Desfazer pagamento?'
-    descricao = (
-      <>
-        <strong>{alvo.nome}</strong> voltará a ficar pendente
-        {alvo.pago_em ? ` (paga em ${formatarDataPagamento(alvo.pago_em)})` : ''}. A data de pagamento registrada será removida.
-      </>
-    )
-    acoes = [
-      {
-        label: 'Desfazer pagamento',
-        variante: 'perigo',
-        onClick: () => void executar(() => definirPagamento(alvo.id, false)),
-      },
-    ]
-  }
 
   if (dialogo?.tipo === 'excluir') {
     const { alvo, opcoes } = dialogo
@@ -282,7 +289,26 @@ export function useOperacoesTransacao({
     ]
   }
 
-  const elemento = (
+  const elemento = dialogo?.tipo === 'pagamento' ? (
+    <PagamentoDialog
+      key={dialogo.alvo.id}
+      nome={dialogo.alvo.nome}
+      receita={dialogo.alvo.tipo === 'receita'}
+      previstoCentavos={reaisParaCentavos(Number(dialogo.alvo.valor_estimado ?? 0))}
+      valorCentavos={reaisParaCentavos(Number(dialogo.alvo.valor_real ?? dialogo.alvo.valor_estimado ?? 0))}
+      dataPagamento={dialogo.alvo.pago_em ? formatarDataPagamento(dialogo.alvo.pago_em) : null}
+      carregando={processando}
+      onSalvarValor={(centavos) => {
+        const id = dialogo.alvo.id
+        void executar(() => registrarValorPago(id, centavos))
+      }}
+      onDesfazer={() => {
+        const id = dialogo.alvo.id
+        void executar(() => definirPagamento(id, false))
+      }}
+      onFechar={fechar}
+    />
+  ) : (
     <ConfirmDialog
       aberto={!!dialogo}
       titulo={titulo}

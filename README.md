@@ -23,7 +23,7 @@ O sistema usa autenticação via Google e armazena os dados no **Supabase**, com
 O botão **+** da barra inferior abre Nova despesa, Nova receita, Compra no cartão ou Nova recorrência. O formulário só mostra o que faz sentido para cada caso: com crédito, pede o cartão e a data da compra; numa compra parcelada, a quantidade de parcelas; numa conta recorrente, a frequência.
 
 **Painel financeiro:**
-- *Disponível agora:* receitas do mês menos o que já foi pago.
+- *Disponível agora:* o que já foi recebido no mês menos o que já foi pago, com o total ainda a receber logo abaixo.
 - *Saldo previsto:* receitas menos despesas.
 - Receitas, despesas, contas a pagar e faturas em aberto.
 - Próximos vencimentos (30 dias), com as contas vencidas em destaque.
@@ -50,7 +50,7 @@ As ocorrências são geradas no servidor, sem duplicar, inclusive dos meses em q
 - **Exclusão:** de uma parcela, das parcelas futuras ou do parcelamento inteiro, sempre com confirmação.
 
 **Controle de pagamento:**
-Toda despesa pode ser marcada como paga, com a data registrada; desfazer pede confirmação. Registros anteriores a esse controle aparecem como "sem status": o sistema não presume que foram pagos.
+Toda despesa pode ser marcada como paga e toda receita como recebida, com a data registrada. Se o valor foi diferente do previsto (ex.: conta de luz), basta tocar em "Valor diferente?" no aviso ou no ✓ de novo para informar o valor real ou desfazer. Despesas avulsas podem ter data de vencimento, que as coloca em Próximos vencimentos. Despesas anteriores a esse controle aparecem como "sem status": o sistema não presume que foram pagas.
 
 **Categorias financeiras:**
 Necessidades (50%), Estilo de Vida (30%) e Projetos e Poupança (20%).
