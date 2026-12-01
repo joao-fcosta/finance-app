@@ -81,13 +81,6 @@ interface ErroBanco {
 
 const MAX_PARCELAS = 120
 
-const SELECT_TRANSACAO = `
-  id, nome, mes_referencia, valor_estimado, valor_real, tipo, categoria_id,
-  parcelamento_id, numero_parcela, created_at,
-  status_pagamento, pago_em, recorrencia_id, data_vencimento,
-  forma_pagamento, cartao_id, fatura_id, data_compra
-`
-
 /** Traduz erros do banco para mensagens seguras de exibir. */
 function mensagemDoBanco(error: ErroBanco, padrao: string) {
   console.error(padrao, error)
@@ -423,56 +416,6 @@ export async function atualizarTransacao(
 
     return { ok: true, mensagem: 'Transação atualizada.', dados: { afetadas: 1 } }
   }, 'Não foi possível atualizar a transação.')
-}
-
-/*
- * =====================================================
- * BUSCAR TRANSAÇÕES DO MÊS
- * =====================================================
- */
-export async function buscarTransacoes(mesReferencia: string): Promise<Transacao[]> {
-  const mes = normalizarMes(mesReferencia)
-  if (!mes) throw new Error('Mês de referência inválido.')
-
-  const { supabase, user } = await obterContexto()
-  await garantirOcorrencias(supabase, mes)
-  return carregarTransacoesDoMes(supabase, user.id, mes)
-}
-
-/** Lê as transações do mês. Chame garantirOcorrencias antes. */
-async function carregarTransacoesDoMes(
-  supabase: ClienteSupabase,
-  usuarioId: string,
-  mes: string
-): Promise<Transacao[]> {
-  const { data, error } = await supabase
-    .from('transacoes')
-    .select(SELECT_TRANSACAO)
-    .eq('usuario_id', usuarioId)
-    .eq('mes_referencia', mes)
-    .order('created_at', { ascending: false })
-
-  if (error) {
-    console.error('Erro ao buscar transações:', error)
-    throw new Error('Não foi possível carregar suas transações.')
-  }
-
-  return (data ?? []) as unknown as Transacao[]
-}
-
-/*
- * Gera, no servidor, as ocorrências de recorrências que faltam até o
- * horizonte do mês consultado (idempotente: não duplica). Falhas aqui
- * não impedem a leitura dos dados já existentes.
- */
-async function garantirOcorrencias(supabase: ClienteSupabase, mes: string) {
-  const { error } = await supabase.rpc('gerar_ocorrencias', {
-    p_ate: horizonteGeracao(mes, hoje()),
-  })
-
-  if (error) {
-    console.error('Erro ao gerar ocorrências recorrentes:', error)
-  }
 }
 
 /*
@@ -892,19 +835,20 @@ async function carregarResumoFaturas(
 
   if (error) return { faturas: [], erro: error }
 
+  return { erro: null, faturas: ((data ?? []) as LinhaResumoFatura[]).map(paraResumoFatura) }
+}
+
+function paraResumoFatura(f: LinhaResumoFatura): ResumoFatura {
   return {
-    erro: null,
-    faturas: ((data ?? []) as LinhaResumoFatura[]).map((f) => ({
-      id: f.id,
-      cartao_id: f.cartao_id,
-      cartao_nome: f.cartao_nome,
-      mes_referencia: f.mes_referencia,
-      data_fechamento: f.data_fechamento,
-      data_vencimento: f.data_vencimento,
-      totalCentavos: reaisParaCentavos(Number(f.total)),
-      pagoCentavos: reaisParaCentavos(Number(f.pago)),
-      quantidadeCompras: Number(f.quantidade_compras),
-    })),
+    id: f.id,
+    cartao_id: f.cartao_id,
+    cartao_nome: f.cartao_nome,
+    mes_referencia: f.mes_referencia,
+    data_fechamento: f.data_fechamento,
+    data_vencimento: f.data_vencimento,
+    totalCentavos: reaisParaCentavos(Number(f.total)),
+    pagoCentavos: reaisParaCentavos(Number(f.pago)),
+    quantidadeCompras: Number(f.quantidade_compras),
   }
 }
 
@@ -1227,51 +1171,48 @@ export interface Painel {
   futuros: MesFuturo[]
 }
 
-const CAMPOS_PENDENTES =
-  'id, nome, tipo, valor_estimado, valor_real, mes_referencia, categoria_id, status_pagamento, data_vencimento, fatura_id, recorrencia_id, parcelamento_id'
+interface DadosPainelBanco {
+  transacoes: Transacao[]
+  faturas: LinhaResumoFatura[]
+  pendentes: TransacaoPainel[]
+}
 
 /*
- * Idas ao banco: 1) gera as ocorrências recorrentes que faltam (precisa
- * terminar antes, pois as leituras incluem o que foi gerado); 2) as três
- * leituras em paralelo. A sessão é validada localmente (getClaims).
+ * Uma única ida ao banco (RPC carregar_painel, FASE 7): gera as
+ * ocorrências recorrentes que faltam e devolve, na mesma transação, as
+ * transações do mês, as faturas e os compromissos pendentes. As janelas
+ * de datas são calculadas aqui (fuso de Brasília) e enviadas como
+ * parâmetros. A sessão é validada localmente (getClaims).
  */
 export async function buscarPainel(mesReferencia: string): Promise<Painel> {
   const mes = normalizarMes(mesReferencia)
   if (!mes) throw new Error('Mês de referência inválido.')
 
-  const { supabase, user } = await obterContexto()
-  await garantirOcorrencias(supabase, mes)
+  const { supabase } = await obterContexto()
 
   const dataHoje = hoje()
   const mesHoje = dataHoje.slice(0, 7)
-  const inicio = [adicionarMeses(mesHoje, -3), mes].sort()[0]
-  const fim = [adicionarMeses(mesHoje, 6), mes].sort()[1]
+  const pendentesInicio = adicionarMeses(mesHoje, -3)
+  const pendentesFim = adicionarMeses(mesHoje, 6)
 
-  const [transacoes, resumoFaturas, pendentesConsulta] = await Promise.all([
-    carregarTransacoesDoMes(supabase, user.id, mes),
-    carregarResumoFaturas(supabase, { inicio, fim }),
-    supabase
-      .from('transacoes')
-      .select(CAMPOS_PENDENTES)
-      .eq('usuario_id', user.id)
-      .eq('tipo', 'despesa')
-      .is('fatura_id', null)
-      .or('status_pagamento.is.null,status_pagamento.eq.pendente')
-      .gte('mes_referencia', adicionarMeses(mesHoje, -3))
-      .lte('mes_referencia', adicionarMeses(mesHoje, 6)),
-  ])
+  const { data, error } = await supabase.rpc('carregar_painel', {
+    p_mes: mes,
+    p_gerar_ate: horizonteGeracao(mes, dataHoje),
+    p_faturas_inicio: [pendentesInicio, mes].sort()[0],
+    p_faturas_fim: [pendentesFim, mes].sort()[1],
+    p_pendentes_inicio: pendentesInicio,
+    p_pendentes_fim: pendentesFim,
+  })
 
-  // Sem as faturas os totais do mês sairiam errados: melhor falhar.
-  if (resumoFaturas.erro) {
-    console.error('Erro ao buscar faturas do painel:', resumoFaturas.erro)
+  if (error || !data) {
+    console.error('Erro ao carregar o painel:', error)
     throw new Error('Não foi possível carregar o painel.')
   }
-  // Os compromissos são só a lista de próximos vencimentos: segue sem eles.
-  if (pendentesConsulta.error) {
-    console.error('Erro ao buscar compromissos do painel:', pendentesConsulta.error)
-  }
 
-  const faturas: FaturaPainel[] = resumoFaturas.faturas.map((f) => ({
+  const banco = data as DadosPainelBanco
+  const transacoes = banco.transacoes
+
+  const faturas: FaturaPainel[] = banco.faturas.map(paraResumoFatura).map((f) => ({
     id: f.id,
     cartao_id: f.cartao_id,
     cartao_nome: f.cartao_nome,
@@ -1282,8 +1223,7 @@ export async function buscarPainel(mesReferencia: string): Promise<Painel> {
   }))
 
   const faturasDoMes = faturas.filter((f) => f.mes_referencia === mes && (f.totalCentavos > 0 || f.pagoCentavos > 0))
-  const pendentes = (pendentesConsulta.data ?? []) as unknown as TransacaoPainel[]
-  const compromissos = montarCompromissos(pendentes, faturas, dataHoje)
+  const compromissos = montarCompromissos(banco.pendentes, faturas, dataHoje)
 
   return {
     mes,

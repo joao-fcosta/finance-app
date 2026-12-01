@@ -121,6 +121,7 @@ Ficam em `supabase/migrations/` e devem ser aplicadas em ordem:
 | `20261201120000_fase4_seguranca_e_integridade.sql` | Políticas por operação e privilégios mínimos em `transacoes`, `parcelamentos` e `categorias`; restrições de dados; índices das FKs compostas |
 | `20261201150000_fase5_resumo_faturas.sql` | `resumo_faturas` (totais de fatura somados no banco); compra e fatura sempre do mesmo cartão |
 | `20261201180000_fase6_remove_criar_recorrencia_v1.sql` | Remove `criar_recorrencia` (substituída por `criar_recorrencia_v2` na FASE 3) |
+| `20261201210000_fase7_carregar_painel.sql` | `carregar_painel`: gera as ocorrências e devolve transações do mês, faturas e pendentes em uma única chamada |
 
 Todas as migrations:
 - verificam os pré-requisitos e abortam sem alterar nada se algo divergir;

@@ -135,6 +135,7 @@ As migrations ficam em `supabase/migrations/` e devem ser aplicadas **em ordem**
 4. `20261201120000_fase4_seguranca_e_integridade.sql`
 5. `20261201150000_fase5_resumo_faturas.sql`
 6. `20261201180000_fase6_remove_criar_recorrencia_v1.sql`
+7. `20261201210000_fase7_carregar_painel.sql`
 
 Pelo SQL Editor do Supabase, cole cada arquivo entre `BEGIN;` e `COMMIT;`. Elas verificam o esquema antes de alterar qualquer coisa, abortam se algo divergir, podem ser executadas mais de uma vez e não alteram dados existentes. O script `supabase/diagnostico_esquema.sql` (somente leitura) ajuda a conferir o banco antes.
 
