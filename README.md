@@ -196,13 +196,18 @@ finance-app/
 │   │   ├── page.tsx            painel
 │   │   ├── recorrencias/
 │   │   ├── parcelamentos/
-│   │   └── cartoes/
+│   │   ├── cartoes/
+│   │   └── categorias/
 │   ├── auth/callback/route.ts
 │   ├── login/page.tsx
 │   ├── components/             formulários, diálogos, navegação, avisos
-│   ├── lib/                    regras puras: money, datas, meses,
+│   │   ├── painel/             partes do painel (linhas, indicadores, gráfico)
+│   │   └── lancamento/         seções do formulário de lançamento
+│   ├── lib/                    regras puras: money, datas, meses, filtros,
 │   │                           recorrencias, cartoes, parcelamentos, painel
-│   ├── actions.ts              Server Actions
+│   ├── acoes/                  Server Actions, um módulo por assunto
+│   │                           (_base e _resumoFaturas: auxiliares do servidor)
+│   ├── actions.ts              ponto único de importação (reexporta acoes/)
 │   └── layout.tsx
 ├── docs/ARQUITETURA.md
 ├── supabase/

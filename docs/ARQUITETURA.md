@@ -8,7 +8,7 @@ Este documento registra as decisões de arquitetura e as regras financeiras impl
 
 ```text
 Navegador (React 19, client components)
-   │  chama Server Actions (app/actions.ts)
+   │  chama Server Actions (app/actions.ts → app/acoes/*, um módulo por assunto)
    ▼
 Servidor Next.js 16 (Vercel)
    │  supabase.auth.getClaims() → usuário da sessão (JWT validado localmente; nunca do cliente)

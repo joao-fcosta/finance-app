@@ -4,10 +4,15 @@ import { FormEvent, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { adicionarTransacao, atualizarTransacao, criarRecorrencia, registrarCompraCartao } from '@/app/actions'
 import Icon from '@/app/components/Icon'
 import SeletorCategoria from '@/app/components/SeletorCategoria'
+import CamposCartao from '@/app/components/lancamento/CamposCartao'
+import CamposParcelamento from '@/app/components/lancamento/CamposParcelamento'
+import CamposRecorrencia from '@/app/components/lancamento/CamposRecorrencia'
+import EscopoEdicaoParcela from '@/app/components/lancamento/EscopoEdicaoParcela'
+import { bordaCampo, classeCampo, type Campo, type Erros } from '@/app/components/lancamento/campos'
 import { FORMAS_PAGAMENTO, FormaPagamento, ciclosDasParcelas } from '@/app/lib/cartoes'
-import { dataNoMes, dataValida, formatarData, formatarDataCurta, hoje, partes } from '@/app/lib/datas'
+import { dataNoMes, dataValida, hoje, partes } from '@/app/lib/datas'
 import { adicionarMeses, formatarMesCurto, normalizarMes } from '@/app/lib/meses'
-import { FREQUENCIAS, Frequencia, descreverFrequencia, ocorrenciasEntre } from '@/app/lib/recorrencias'
+import { Frequencia, descreverFrequencia, ocorrenciasEntre } from '@/app/lib/recorrencias'
 import {
   centavosParaTextoCampo,
   distribuirParcelas,
@@ -66,34 +71,15 @@ interface TransactionModalProps {
   parcelasFuturasAfetadas?: number
 }
 
-type Campo = 'nome' | 'valor' | 'mes' | 'categoria' | 'parcelas' | 'dataInicio' | 'dataFim' | 'intervalo' | 'cartao' | 'dataCompra' | 'vencimento'
-type Erros = Partial<Record<Campo, string>>
 
 const MIN_PARCELAS = 2
 const MAX_PARCELAS = 120
-const ATALHOS_PARCELAS = [2, 3, 6, 10, 12]
-
-const UNIDADE_INTERVALO: Record<Frequencia, [string, string]> = {
-  semanal: ['semana', 'semanas'],
-  mensal: ['mês', 'meses'],
-  anual: ['ano', 'anos'],
-}
-
 /** Primeira ocorrência sugerida: hoje, ou o mesmo dia no mês visualizado. */
 function dataInicialSugerida(mes: string): string {
   const dataHoje = hoje()
   if (!normalizarMes(mes) || dataHoje.startsWith(mes)) return dataHoje
   const [ano, numero] = mes.split('-').map(Number)
   return dataNoMes(ano, numero, partes(dataHoje).dia)
-}
-
-const classeCampo =
-  'w-full rounded-2xl border bg-slate-50 px-4 py-3 text-base text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-emerald-500 focus:bg-white focus:ring-2 focus:ring-emerald-500/30 disabled:cursor-not-allowed disabled:opacity-60 dark:bg-slate-950 dark:text-white dark:focus:bg-slate-950'
-
-function bordaCampo(erro?: string) {
-  return erro
-    ? 'border-rose-400 dark:border-rose-500'
-    : 'border-slate-200 dark:border-slate-700'
 }
 
 /**
@@ -662,89 +648,19 @@ export default function TransactionModal({
               </fieldset>
             )}
 
-            {/* Cartão (crédito) */}
-            {credito && (
-              <div className="space-y-3 rounded-2xl border border-sky-200 bg-sky-50/40 p-4 dark:border-sky-900/60 dark:bg-sky-950/20">
-                {cartoesAtivos.length === 0 ? (
-                  <p className="text-sm text-slate-700 dark:text-slate-200">
-                    Nenhum cartão ativo.{' '}
-                    <a href="/cartoes" className="font-bold text-sky-700 underline dark:text-sky-400">Cadastre um cartão</a>{' '}
-                    para lançar compras no crédito.
-                  </p>
-                ) : (
-                  <fieldset>
-                    <legend className="mb-1.5 block text-sm font-semibold text-slate-700 dark:text-slate-200">Cartão</legend>
-                    <div className="flex flex-wrap gap-2">
-                      {cartoesAtivos.map((c) => (
-                        <label
-                          key={c.id}
-                          className={`flex min-h-10 cursor-pointer items-center gap-1.5 rounded-xl border px-3 text-sm font-bold transition has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-emerald-500 ${
-                            cartaoId === c.id
-                              ? 'border-sky-500 bg-white text-sky-800 shadow-sm dark:bg-slate-950 dark:text-sky-300'
-                              : 'border-slate-200 bg-white text-slate-600 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-300'
-                          }`}
-                        >
-                          <input
-                            type="radio"
-                            name="cartao"
-                            checked={cartaoId === c.id}
-                            onChange={() => {
-                              setCartaoId(c.id)
-                              limparErro('cartao')
-                            }}
-                            className="sr-only"
-                          />
-                          <Icon name="credit-card" size={15} />
-                          {c.nome}
-                        </label>
-                      ))}
-                    </div>
-                  </fieldset>
-                )}
-                {erros.cartao && <p className="text-xs font-medium text-rose-600 dark:text-rose-400">{erros.cartao}</p>}
-
-                {!recorrente && (
-                  <div>
-                    <label htmlFor="campo-data-compra" className="mb-1.5 block text-sm font-semibold text-slate-700 dark:text-slate-200">
-                      Data da compra
-                    </label>
-                    <input
-                      id="campo-data-compra"
-                      type="date"
-                      value={dataCompra}
-                      onChange={(e) => {
-                        setDataCompra(e.target.value)
-                        limparErro('dataCompra')
-                      }}
-                      aria-invalid={!!erros.dataCompra}
-                      className={`${classeCampo} ${bordaCampo(erros.dataCompra)}`}
-                    />
-                    {erros.dataCompra && <p className="mt-1.5 text-xs font-medium text-rose-600 dark:text-rose-400">{erros.dataCompra}</p>}
-                  </div>
-                )}
-
-                {previaFatura && (
-                  <p aria-live="polite" className="rounded-xl bg-white px-3 py-2.5 text-xs text-slate-600 dark:bg-slate-950 dark:text-slate-300">
-                    {previaFatura.quantidade > 1 ? (
-                      <>
-                        Parcelas nas faturas de <strong className="capitalize">{formatarMesCurto(previaFatura.primeira.mes_referencia)}</strong> a{' '}
-                        <strong className="capitalize">{formatarMesCurto(previaFatura.ultima.mes_referencia)}</strong>.
-                      </>
-                    ) : (
-                      <>
-                        Entra na fatura de <strong className="capitalize">{formatarMesCurto(previaFatura.primeira.mes_referencia)}</strong>{' '}
-                        (fecha {formatarDataCurta(previaFatura.primeira.data_fechamento)}, vence {formatarData(previaFatura.primeira.data_vencimento)}).
-                      </>
-                    )}
-                  </p>
-                )}
-                {credito && recorrente && cartaoSelecionado && (
-                  <p className="text-xs text-slate-600 dark:text-slate-300">
-                    Cada cobrança entra na fatura correspondente à sua data.
-                  </p>
-                )}
-              </div>
-            )}
+            <CamposCartao
+              credito={credito}
+              cartoesAtivos={cartoesAtivos}
+              cartaoId={cartaoId}
+              setCartaoId={setCartaoId}
+              limparErro={limparErro}
+              erros={erros}
+              recorrente={recorrente}
+              dataCompra={dataCompra}
+              setDataCompra={setDataCompra}
+              previaFatura={previaFatura}
+              cartaoSelecionado={cartaoSelecionado}
+            />
 
             {/* Repetição (somente ao criar) */}
             {!modoEdicao && (
@@ -783,110 +699,24 @@ export default function TransactionModal({
               </fieldset>
             )}
 
-            {/* Recorrência */}
-            {recorrente && (
-              <div className="space-y-4 rounded-2xl border border-slate-200 p-4 dark:border-slate-700">
-                <fieldset>
-                  <legend className="mb-1.5 block text-sm font-semibold text-slate-700 dark:text-slate-200">Frequência</legend>
-                  <div className="grid grid-cols-3 gap-2">
-                    {FREQUENCIAS.map((f) => (
-                      <label
-                        key={f.valor}
-                        className={`flex min-h-10 cursor-pointer items-center justify-center rounded-xl border text-sm font-bold transition has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-emerald-500 ${
-                          frequencia === f.valor
-                            ? 'border-violet-500 bg-violet-50 text-violet-800 dark:bg-violet-950/50 dark:text-violet-300'
-                            : 'border-slate-200 text-slate-600 dark:border-slate-700 dark:text-slate-300'
-                        }`}
-                      >
-                        <input type="radio" name="frequencia" value={f.valor} checked={frequencia === f.valor} onChange={() => setFrequencia(f.valor)} className="sr-only" />
-                        {f.rotulo}
-                      </label>
-                    ))}
-                  </div>
-                  <div className="mt-2 flex items-center gap-2 text-sm text-slate-600 dark:text-slate-300">
-                    <label htmlFor="campo-intervalo">Repetir a cada</label>
-                    <input
-                      id="campo-intervalo"
-                      type="text"
-                      inputMode="numeric"
-                      pattern="[0-9]*"
-                      value={intervaloTexto}
-                      onChange={(e) => {
-                        setIntervaloTexto(e.target.value.replace(/\D/g, '').slice(0, 2))
-                        limparErro('intervalo')
-                      }}
-                      aria-invalid={!!erros.intervalo}
-                      className={`${classeCampo} ${bordaCampo(erros.intervalo)} w-16 px-2 py-2 text-center font-bold`}
-                    />
-                    <span>{UNIDADE_INTERVALO[frequencia][intervalo === 1 ? 0 : 1]}</span>
-                  </div>
-                  {erros.intervalo && <p className="mt-1.5 text-xs font-medium text-rose-600 dark:text-rose-400">{erros.intervalo}</p>}
-                </fieldset>
-
-                <div>
-                  <label htmlFor="campo-data-inicio" className="mb-1.5 block text-sm font-semibold text-slate-700 dark:text-slate-200">
-                    {tipo === 'receita' ? 'Primeiro recebimento' : 'Primeiro vencimento'}
-                  </label>
-                  <input
-                    id="campo-data-inicio"
-                    type="date"
-                    value={dataInicio}
-                    onChange={(e) => {
-                      setDataInicio(e.target.value)
-                      limparErro('dataInicio')
-                    }}
-                    aria-invalid={!!erros.dataInicio}
-                    className={`${classeCampo} ${bordaCampo(erros.dataInicio)}`}
-                  />
-                  {erros.dataInicio && <p className="mt-1.5 text-xs font-medium text-rose-600 dark:text-rose-400">{erros.dataInicio}</p>}
-                </div>
-
-                <div>
-                  <label className="flex cursor-pointer items-center gap-3 text-sm font-semibold text-slate-700 dark:text-slate-200">
-                    <input
-                      type="checkbox"
-                      checked={temFim}
-                      onChange={(e) => {
-                        setTemFim(e.target.checked)
-                        limparErro('dataFim')
-                      }}
-                      className="h-5 w-5 accent-emerald-600"
-                    />
-                    Tem data para terminar
-                  </label>
-                  {temFim && (
-                    <input
-                      id="campo-data-fim"
-                      type="date"
-                      value={dataFim}
-                      min={dataValida(dataInicio) ? dataInicio : undefined}
-                      onChange={(e) => {
-                        setDataFim(e.target.value)
-                        limparErro('dataFim')
-                      }}
-                      aria-label="Data final"
-                      aria-invalid={!!erros.dataFim}
-                      className={`${classeCampo} ${bordaCampo(erros.dataFim)} mt-2`}
-                    />
-                  )}
-                  {erros.dataFim && <p className="mt-1.5 text-xs font-medium text-rose-600 dark:text-rose-400">{erros.dataFim}</p>}
-                  {!temFim && <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Sem data final: repete até você pausar ou encerrar.</p>}
-                </div>
-
-                <div aria-live="polite" className="rounded-xl bg-slate-50 px-3 py-2.5 text-xs text-slate-600 dark:bg-slate-950 dark:text-slate-300">
-                  {previaRecorrencia ? (
-                    <>
-                      <p className="font-bold text-slate-800 dark:text-slate-100">{previaRecorrencia.descricao}</p>
-                      <p className="mt-0.5">
-                        Próximas: {previaRecorrencia.proximas.map(formatarDataCurta).join(', ')}
-                      </p>
-                    </>
-                  ) : (
-                    <p>Escolha a frequência e a primeira data.</p>
-                  )}
-                </div>
-              </div>
-            )}
+            <CamposRecorrencia
+              recorrente={recorrente}
+              frequencia={frequencia}
+              setFrequencia={setFrequencia}
+              intervaloTexto={intervaloTexto}
+              setIntervaloTexto={setIntervaloTexto}
+              intervalo={intervalo}
+              limparErro={limparErro}
+              erros={erros}
+              tipo={tipo}
+              dataInicio={dataInicio}
+              setDataInicio={setDataInicio}
+              temFim={temFim}
+              setTemFim={setTemFim}
+              dataFim={dataFim}
+              setDataFim={setDataFim}
+              previaRecorrencia={previaRecorrencia}
+            />
 
             {/* Mês */}
             {!recorrente && !credito && (
@@ -972,128 +802,28 @@ export default function TransactionModal({
               </p>
             )}
 
-            {/* Parcelamento (nova despesa) */}
-            {parcelado && (
-              <div className="rounded-2xl border border-slate-200 p-4 dark:border-slate-700">
-                {parcelado && (
-                  <div className="space-y-3">
-                    <div>
-                      <label htmlFor="campo-parcelas" className="mb-1.5 block text-sm font-semibold text-slate-700 dark:text-slate-200">
-                        Quantidade de parcelas
-                      </label>
-                      <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => alterarParcelas(-1)}
-                          aria-label="Diminuir parcelas"
-                          className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-slate-200 text-xl font-bold text-slate-600 transition hover:bg-slate-100 active:scale-95 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
-                        >
-                          −
-                        </button>
-                        <input
-                          ref={parcelasRef}
-                          id="campo-parcelas"
-                          type="text"
-                          inputMode="numeric"
-                          pattern="[0-9]*"
-                          value={parcelasTexto}
-                          onChange={(e) => {
-                            setParcelasTexto(e.target.value.replace(/\D/g, '').slice(0, 3))
-                            limparErro('parcelas')
-                          }}
-                          aria-invalid={!!erros.parcelas}
-                          aria-describedby={erros.parcelas ? 'erro-parcelas' : 'previa-parcelas'}
-                          className={`${classeCampo} ${bordaCampo(erros.parcelas)} text-center text-lg font-bold tabular-nums`}
-                        />
-                        <button
-                          type="button"
-                          onClick={() => alterarParcelas(1)}
-                          aria-label="Aumentar parcelas"
-                          className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border border-slate-200 text-xl font-bold text-slate-600 transition hover:bg-slate-100 active:scale-95 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
-                        >
-                          +
-                        </button>
-                      </div>
-                      <div className="mt-2 flex flex-wrap gap-1.5">
-                        {ATALHOS_PARCELAS.map((n) => (
-                          <button
-                            key={n}
-                            type="button"
-                            onClick={() => {
-                              setParcelasTexto(String(n))
-                              limparErro('parcelas')
-                            }}
-                            aria-pressed={quantidadeParcelas === n}
-                            className={`h-8 rounded-lg px-3 text-xs font-bold transition ${
-                              quantidadeParcelas === n
-                                ? 'bg-emerald-600 text-white'
-                                : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
-                            }`}
-                          >
-                            {n}x
-                          </button>
-                        ))}
-                      </div>
-                      {erros.parcelas && (
-                        <p id="erro-parcelas" className="mt-1.5 text-xs font-medium text-rose-600 dark:text-rose-400">{erros.parcelas}</p>
-                      )}
-                    </div>
+            <CamposParcelamento
+              parcelado={parcelado}
+              alterarParcelas={alterarParcelas}
+              parcelasRef={parcelasRef}
+              parcelasTexto={parcelasTexto}
+              setParcelasTexto={setParcelasTexto}
+              limparErro={limparErro}
+              erros={erros}
+              quantidadeParcelas={quantidadeParcelas}
+              previa={previa}
+              credito={credito}
+            />
 
-                    <div id="previa-parcelas" aria-live="polite" className="rounded-xl bg-slate-50 px-3 py-2.5 text-xs text-slate-600 dark:bg-slate-950 dark:text-slate-300">
-                      {previa ? (
-                        <>
-                          <p className="font-bold text-slate-800 dark:text-slate-100">{previa.linhas.join(' + ')}</p>
-                          {previa.periodo && !credito && <p className="mt-0.5">{previa.periodo}</p>}
-                        </>
-                      ) : (
-                        <p>Informe o valor total para ver as parcelas.</p>
-                      )}
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
+            <EscopoEdicaoParcela
+              ehParcela={ehParcela}
+              escopo={escopo}
+              setEscopo={setEscopo}
+              parcelaPaga={parcelaPaga}
+              mes={mes}
+              edicao={edicao}
+            />
 
-            {/* Escopo da edição (parcelas) */}
-            {ehParcela && (
-              <fieldset className="rounded-2xl border border-slate-200 p-4 dark:border-slate-700">
-                <legend className="px-1 text-sm font-semibold text-slate-700 dark:text-slate-200">Aplicar alterações em</legend>
-                <div className="mt-1 space-y-2">
-                  <label className="flex cursor-pointer items-start gap-3 rounded-xl p-2 hover:bg-slate-50 dark:hover:bg-slate-800/60">
-                    <input
-                      type="radio"
-                      name="escopo"
-                      checked={escopo === 'unica'}
-                      onChange={() => setEscopo('unica')}
-                      className="mt-0.5 h-5 w-5 accent-emerald-600"
-                    />
-                    <span>
-                      <span className="block text-sm font-semibold text-slate-800 dark:text-slate-100">Somente esta parcela</span>
-                      <span className="block text-xs text-slate-500 dark:text-slate-400">As demais parcelas não mudam.</span>
-                    </span>
-                  </label>
-                  <label className={`flex items-start gap-3 rounded-xl p-2 ${parcelaPaga ? 'cursor-not-allowed opacity-50' : 'cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/60'}`}>
-                    <input
-                      type="radio"
-                      name="escopo"
-                      checked={escopo === 'futuras'}
-                      onChange={() => setEscopo('futuras')}
-                      disabled={parcelaPaga}
-                      className="mt-0.5 h-5 w-5 accent-emerald-600"
-                    />
-                    <span>
-                      <span className="block text-sm font-semibold text-slate-800 dark:text-slate-100">Esta e as próximas</span>
-                      <span className="block text-xs text-slate-500 dark:text-slate-400">
-                        Parcelas já pagas são preservadas.
-                        {escopo === 'futuras' && mes !== edicao?.mes_referencia
-                          ? ' Ao mudar o mês, as próximas são deslocadas na mesma proporção.'
-                          : ''}
-                      </span>
-                    </span>
-                  </label>
-                </div>
-              </fieldset>
-            )}
           </div>
 
           {/* Rodapé */}
