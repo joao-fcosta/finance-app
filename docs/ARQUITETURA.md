@@ -11,7 +11,7 @@ Navegador (React 19, client components)
    │  chama Server Actions (app/actions.ts)
    ▼
 Servidor Next.js 16 (Vercel)
-   │  supabase.auth.getUser() → usuário da sessão (nunca do cliente)
+   │  supabase.auth.getClaims() → usuário da sessão (JWT validado localmente; nunca do cliente)
    │  valida entradas, distribui centavos, chama RPCs
    ▼
 Supabase PostgreSQL
@@ -119,6 +119,7 @@ Ficam em `supabase/migrations/` e devem ser aplicadas em ordem:
 | `20261119090000_fase2_recorrencias.sql` | `recorrencias`, geração idempotente, cancelamento de parcelas futuras |
 | `20261119120000_fase3_cartoes_faturas.sql` | `cartoes`, `faturas`, `pagamentos_fatura`, compras no crédito, recorrência no cartão |
 | `20261201120000_fase4_seguranca_e_integridade.sql` | Políticas por operação e privilégios mínimos em `transacoes`, `parcelamentos` e `categorias`; restrições de dados; índices das FKs compostas |
+| `20261201150000_fase5_resumo_faturas.sql` | `resumo_faturas` (totais de fatura somados no banco); compra e fatura sempre do mesmo cartão |
 
 Todas as migrations:
 - verificam os pré-requisitos e abortam sem alterar nada se algo divergir;

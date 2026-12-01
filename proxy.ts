@@ -31,11 +31,11 @@ export async function proxy(request: NextRequest) {
     }
   )
 
-  const {
-    data: { user },
-  } = await supabase.auth.getUser()
+  // getClaims valida o JWT localmente (chaves assimétricas, JWKS em cache)
+  // e renova a sessão quando o token expira. Sem ida ao Auth por request.
+  const { data } = await supabase.auth.getClaims()
 
-  if (!user) {
+  if (!data?.claims?.sub) {
     return NextResponse.redirect(new URL('/login', request.url))
   }
 

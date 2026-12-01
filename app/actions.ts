@@ -22,6 +22,7 @@ import type {
   CartaoComResumo,
   EscopoEdicao,
   FaturaDetalhada,
+  FaturaResumo,
   FormaPagamentoTransacao,
   ParcelamentoComParcelas,
   Recorrencia,
@@ -176,16 +177,16 @@ async function executar<T>(
 async function obterContexto() {
   const supabase = await criarSupabase()
 
-  const {
-    data: { user },
-    error,
-  } = await supabase.auth.getUser()
+  // Valida o JWT localmente (sem ida ao servidor do Auth). As consultas
+  // continuam protegidas pelo RLS, que confere o mesmo token no banco.
+  const { data, error } = await supabase.auth.getClaims()
+  const usuarioId = data?.claims?.sub
 
-  if (error || !user) {
+  if (error || !usuarioId) {
     throw new ErroValidacao('Sua sessão expirou. Entre novamente.')
   }
 
-  return { supabase, user }
+  return { supabase, user: { id: usuarioId } }
 }
 
 function validarNome(nome: string) {
@@ -469,23 +470,20 @@ export async function atualizarTransacao(
  * =====================================================
  */
 export async function buscarTransacoes(mesReferencia: string): Promise<Transacao[]> {
+  const mes = normalizarMes(mesReferencia)
+  if (!mes) throw new Error('Mês de referência inválido.')
+
   const { supabase, user } = await obterContexto()
-  return carregarTransacoesDoMes(supabase, user.id, mesReferencia)
+  await garantirOcorrencias(supabase, mes)
+  return carregarTransacoesDoMes(supabase, user.id, mes)
 }
 
+/** Lê as transações do mês. Chame garantirOcorrencias antes. */
 async function carregarTransacoesDoMes(
   supabase: ClienteSupabase,
   usuarioId: string,
-  mesReferencia: string
+  mes: string
 ): Promise<Transacao[]> {
-  const mes = normalizarMes(mesReferencia)
-
-  if (!mes) {
-    throw new Error('Mês de referência inválido.')
-  }
-
-  await garantirOcorrencias(supabase, mes)
-
   const consulta = (campos: string) =>
     supabase
       .from('transacoes')
@@ -928,82 +926,100 @@ export async function alterarStatusRecorrencia(id: string, acao: AcaoRecorrencia
  * =====================================================
  */
 
-interface LinhaFaturaBanco {
+function somarReaisEmCentavos(valores: (number | null | undefined)[]): number {
+  return valores.reduce<number>((total, v) => total + (v == null ? 0 : reaisParaCentavos(Number(v))), 0)
+}
+
+type ResumoFatura = FaturaResumo & { cartao_nome: string }
+
+interface LinhaResumoFatura {
   id: string
   cartao_id: string
+  cartao_nome: string
   mes_referencia: string
   data_fechamento: string
   data_vencimento: string
-  compras: { valor_estimado: number; valor_real: number | null }[] | null
-  pagamentos: { valor: number }[] | null
+  total: number | string
+  pago: number | string
+  quantidade_compras: number
 }
 
-function somarReaisEmCentavos(valores: (number | null | undefined)[]): number {
-  return valores.reduce<number>((total, v) => total + (v == null ? 0 : reaisParaCentavos(Number(v))), 0)
+/**
+ * Faturas do usuário com total, pago e quantidade de compras já somados
+ * no banco (RPC resumo_faturas, FASE 5). Período opcional, em meses
+ * YYYY-MM inclusive. Ordenadas por mês.
+ */
+async function carregarResumoFaturas(
+  supabase: ClienteSupabase,
+  periodo: { inicio?: string; fim?: string } = {}
+): Promise<{ faturas: ResumoFatura[]; erro: ErroBanco | null }> {
+  const { data, error } = await supabase.rpc('resumo_faturas', {
+    p_mes_inicio: periodo.inicio ?? null,
+    p_mes_fim: periodo.fim ?? null,
+  })
+
+  if (error) return { faturas: [], erro: error }
+
+  return {
+    erro: null,
+    faturas: ((data ?? []) as LinhaResumoFatura[]).map((f) => ({
+      id: f.id,
+      cartao_id: f.cartao_id,
+      cartao_nome: f.cartao_nome,
+      mes_referencia: f.mes_referencia,
+      data_fechamento: f.data_fechamento,
+      data_vencimento: f.data_vencimento,
+      totalCentavos: reaisParaCentavos(Number(f.total)),
+      pagoCentavos: reaisParaCentavos(Number(f.pago)),
+      quantidadeCompras: Number(f.quantidade_compras),
+    })),
+  }
 }
 
 /** Cartões com limite utilizado e faturas (total e pago derivados). */
 export async function buscarCartoes(): Promise<CartaoComResumo[]> {
   const { supabase, user } = await obterContexto()
 
-  const [cartoes, faturas, compras] = await Promise.all([
+  const [cartoes, resumo] = await Promise.all([
     supabase
       .from('cartoes')
       .select('id, nome, bandeira, limite, dia_fechamento, dia_vencimento, ativo')
       .eq('usuario_id', user.id)
       .order('ativo', { ascending: false })
       .order('nome', { ascending: true }),
-    supabase
-      .from('faturas')
-      .select(`
-        id, cartao_id, mes_referencia, data_fechamento, data_vencimento,
-        compras:transacoes!transacoes_fatura_usuario_fkey (valor_estimado, valor_real),
-        pagamentos:pagamentos_fatura (valor)
-      `)
-      .eq('usuario_id', user.id)
-      .order('mes_referencia', { ascending: true }),
-    supabase
-      .from('transacoes')
-      .select('cartao_id, valor_estimado, valor_real')
-      .eq('usuario_id', user.id)
-      .not('cartao_id', 'is', null),
+    carregarResumoFaturas(supabase),
   ])
 
-  const erro = cartoes.error ?? faturas.error ?? compras.error
+  const erro = cartoes.error ?? resumo.erro
   if (erro) {
     console.error('Erro ao buscar cartões:', erro)
     throw new Error(
-      colunaInexistente(erro)
-        ? 'O banco de dados está desatualizado. Aplique a migration da FASE 3 no Supabase.'
+      colunaInexistente(erro) || funcaoInexistente(erro)
+        ? 'O banco de dados está desatualizado. Aplique as migrations pendentes no Supabase.'
         : 'Não foi possível carregar seus cartões.'
     )
   }
 
-  const faturasPorCartao = new Map<string, CartaoComResumo['faturas']>()
+  // Toda compra no crédito está em uma fatura do mesmo cartão (FK da
+  // FASE 5), então compras do cartão = soma dos totais das faturas.
+  const faturasPorCartao = new Map<string, FaturaResumo[]>()
+  const comprasPorCartao = new Map<string, number>()
   const pagamentosPorCartao = new Map<string, number>()
 
-  for (const f of (faturas.data ?? []) as unknown as LinhaFaturaBanco[]) {
-    const pago = somarReaisEmCentavos((f.pagamentos ?? []).map((p) => p.valor))
-    const resumo = {
+  for (const f of resumo.faturas) {
+    const fatura: FaturaResumo = {
       id: f.id,
       cartao_id: f.cartao_id,
       mes_referencia: f.mes_referencia,
       data_fechamento: f.data_fechamento,
       data_vencimento: f.data_vencimento,
-      totalCentavos: somarReaisEmCentavos((f.compras ?? []).map((c) => c.valor_real ?? c.valor_estimado)),
-      pagoCentavos: pago,
-      quantidadeCompras: (f.compras ?? []).length,
+      totalCentavos: f.totalCentavos,
+      pagoCentavos: f.pagoCentavos,
+      quantidadeCompras: f.quantidadeCompras,
     }
-    faturasPorCartao.set(f.cartao_id, [...(faturasPorCartao.get(f.cartao_id) ?? []), resumo])
-    pagamentosPorCartao.set(f.cartao_id, (pagamentosPorCartao.get(f.cartao_id) ?? 0) + pago)
-  }
-
-  const comprasPorCartao = new Map<string, number>()
-  for (const c of (compras.data ?? []) as { cartao_id: string; valor_estimado: number; valor_real: number | null }[]) {
-    comprasPorCartao.set(
-      c.cartao_id,
-      (comprasPorCartao.get(c.cartao_id) ?? 0) + reaisParaCentavos(Number(c.valor_real ?? c.valor_estimado))
-    )
+    faturasPorCartao.set(f.cartao_id, [...(faturasPorCartao.get(f.cartao_id) ?? []), fatura])
+    comprasPorCartao.set(f.cartao_id, (comprasPorCartao.get(f.cartao_id) ?? 0) + f.totalCentavos)
+    pagamentosPorCartao.set(f.cartao_id, (pagamentosPorCartao.get(f.cartao_id) ?? 0) + f.pagoCentavos)
   }
 
   return ((cartoes.data ?? []) as unknown as CartaoComResumo[]).map((c) => ({
@@ -1283,44 +1299,29 @@ export interface Painel {
   futuros: MesFuturo[]
 }
 
-interface LinhaFaturaPainel {
-  id: string
-  cartao_id: string
-  mes_referencia: string
-  data_vencimento: string
-  cartao: { nome: string } | null
-  compras: { valor_estimado: number; valor_real: number | null }[] | null
-  pagamentos: { valor: number }[] | null
-}
-
 const CAMPOS_PENDENTES =
   'id, nome, tipo, valor_estimado, valor_real, mes_referencia, categoria_id, status_pagamento, data_vencimento, fatura_id, recorrencia_id, parcelamento_id'
 
+/*
+ * Idas ao banco: 1) gera as ocorrências recorrentes que faltam (precisa
+ * terminar antes, pois as leituras incluem o que foi gerado); 2) as três
+ * leituras em paralelo. A sessão é validada localmente (getClaims).
+ */
 export async function buscarPainel(mesReferencia: string): Promise<Painel> {
   const mes = normalizarMes(mesReferencia)
   if (!mes) throw new Error('Mês de referência inválido.')
 
   const { supabase, user } = await obterContexto()
-  // Também gera as ocorrências recorrentes que faltam.
-  const transacoes = await carregarTransacoesDoMes(supabase, user.id, mes)
+  await garantirOcorrencias(supabase, mes)
 
   const dataHoje = hoje()
   const mesHoje = dataHoje.slice(0, 7)
   const inicio = [adicionarMeses(mesHoje, -3), mes].sort()[0]
   const fim = [adicionarMeses(mesHoje, 6), mes].sort()[1]
 
-  const [faturasConsulta, pendentesConsulta] = await Promise.all([
-    supabase
-      .from('faturas')
-      .select(`
-        id, cartao_id, mes_referencia, data_vencimento,
-        cartao:cartoes!faturas_cartao_usuario_fkey (nome),
-        compras:transacoes!transacoes_fatura_usuario_fkey (valor_estimado, valor_real),
-        pagamentos:pagamentos_fatura (valor)
-      `)
-      .eq('usuario_id', user.id)
-      .gte('mes_referencia', inicio)
-      .lte('mes_referencia', fim),
+  const [transacoes, resumoFaturas, pendentesConsulta] = await Promise.all([
+    carregarTransacoesDoMes(supabase, user.id, mes),
+    carregarResumoFaturas(supabase, { inicio, fim }),
     supabase
       .from('transacoes')
       .select(CAMPOS_PENDENTES)
@@ -1332,22 +1333,27 @@ export async function buscarPainel(mesReferencia: string): Promise<Painel> {
       .lte('mes_referencia', adicionarMeses(mesHoje, 6)),
   ])
 
-  // Banco sem FASE 3: segue sem faturas/compromissos (o resto funciona).
-  if (faturasConsulta.error && !colunaInexistente(faturasConsulta.error)) {
-    console.error('Erro ao buscar faturas do painel:', faturasConsulta.error)
+  // Sem resumo_faturas o painel omitiria as faturas e mostraria totais
+  // errados: melhor avisar que falta aplicar a migration.
+  if (resumoFaturas.erro && funcaoInexistente(resumoFaturas.erro)) {
+    console.error('Função resumo_faturas ausente:', resumoFaturas.erro)
+    throw new Error('O banco de dados está desatualizado. Aplique as migrations pendentes no Supabase.')
+  }
+  if (resumoFaturas.erro) {
+    console.error('Erro ao buscar faturas do painel:', resumoFaturas.erro)
   }
   if (pendentesConsulta.error && !colunaInexistente(pendentesConsulta.error)) {
     console.error('Erro ao buscar compromissos do painel:', pendentesConsulta.error)
   }
 
-  const faturas: FaturaPainel[] = ((faturasConsulta.data ?? []) as unknown as LinhaFaturaPainel[]).map((f) => ({
+  const faturas: FaturaPainel[] = resumoFaturas.faturas.map((f) => ({
     id: f.id,
     cartao_id: f.cartao_id,
-    cartao_nome: f.cartao?.nome ?? 'Cartão',
+    cartao_nome: f.cartao_nome,
     mes_referencia: f.mes_referencia,
     data_vencimento: f.data_vencimento,
-    totalCentavos: somarReaisEmCentavos((f.compras ?? []).map((c) => c.valor_real ?? c.valor_estimado)),
-    pagoCentavos: somarReaisEmCentavos((f.pagamentos ?? []).map((p) => p.valor)),
+    totalCentavos: f.totalCentavos,
+    pagoCentavos: f.pagoCentavos,
   }))
 
   const faturasDoMes = faturas.filter((f) => f.mes_referencia === mes && (f.totalCentavos > 0 || f.pagoCentavos > 0))

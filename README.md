@@ -91,7 +91,7 @@ As decisões de modelo, as regras financeiras e a estratégia de geração das r
 ## Segurança
 
 * Todas as tabelas usam **RLS** com políticas `auth.uid() = usuario_id`.
-* O usuário é sempre obtido no servidor (`supabase.auth.getUser()`); o `usuario_id` enviado pelo navegador nunca é usado.
+* O usuário é sempre obtido no servidor (`supabase.auth.getClaims()`, que valida o JWT localmente); o `usuario_id` enviado pelo navegador nunca é usado.
 * As chaves estrangeiras compostas com `usuario_id` impedem que uma linha aponte para dados de outro usuário.
 * As operações que alteram várias linhas rodam em funções PostgreSQL `SECURITY INVOKER`, em uma única transação.
 * As funções não podem ser executadas por usuários anônimos, e as tabelas novas não concedem `TRUNCATE`.
@@ -133,6 +133,7 @@ As migrations ficam em `supabase/migrations/` e devem ser aplicadas **em ordem**
 2. `20261119090000_fase2_recorrencias.sql`
 3. `20261119120000_fase3_cartoes_faturas.sql`
 4. `20261201120000_fase4_seguranca_e_integridade.sql`
+5. `20261201150000_fase5_resumo_faturas.sql`
 
 Pelo SQL Editor do Supabase, cole cada arquivo entre `BEGIN;` e `COMMIT;`. Elas verificam o esquema antes de alterar qualquer coisa, abortam se algo divergir, podem ser executadas mais de uma vez e não alteram dados existentes. O script `supabase/diagnostico_esquema.sql` (somente leitura) ajuda a conferir o banco antes.
 
