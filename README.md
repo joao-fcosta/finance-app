@@ -23,6 +23,7 @@ O sistema usa autenticação via Google e armazena os dados no **Supabase**, com
 O botão **+** da barra inferior abre Nova despesa, Nova receita, Compra no cartão ou Nova recorrência. O formulário só mostra o que faz sentido para cada caso: com crédito, pede o cartão e a data da compra; numa compra parcelada, a quantidade de parcelas; numa conta recorrente, a frequência.
 
 **Painel financeiro:**
+- Duas abas: *Resumo* (indicadores, vencimentos, compromissos e categorias) e *Lançamentos* (faturas, despesas e receitas do mês, com o número de pendências). O app lembra a última aba usada.
 - *Disponível agora:* o que já foi recebido no mês menos o que já foi pago, com o total ainda a receber logo abaixo.
 - *Saldo previsto:* receitas menos despesas.
 - Receitas, despesas, contas a pagar e faturas em aberto.

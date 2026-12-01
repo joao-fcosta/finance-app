@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { buscarPainel, type Painel } from '@/app/actions';
 import { useApp } from '@/app/components/AppShell';
 import BadgeSituacao from '@/app/components/BadgeSituacao';
@@ -32,6 +32,27 @@ const COR_ORIGEM: Record<OrigemCompromisso, string> = {
 
 const CORES_CATEGORIA: Record<number, string> = { 1: 'bg-sky-500', 2: 'bg-violet-500', 3: 'bg-emerald-500' };
 
+type Aba = 'resumo' | 'lancamentos';
+const ABAS: { id: Aba; rotulo: string }[] = [
+  { id: 'resumo', rotulo: 'Resumo' },
+  { id: 'lancamentos', rotulo: 'Lançamentos' },
+];
+/** Última aba usada (lembrada neste aparelho). */
+const CHAVE_ABA = 'painel:aba';
+const ouvintesAba = new Set<() => void>();
+
+function assinarAba(aoMudar: () => void) {
+  ouvintesAba.add(aoMudar);
+  window.addEventListener('storage', aoMudar);
+  return () => {
+    ouvintesAba.delete(aoMudar);
+    window.removeEventListener('storage', aoMudar);
+  };
+}
+
+const lerAba = (): Aba => (window.localStorage.getItem(CHAVE_ABA) === 'lancamentos' ? 'lancamentos' : 'resumo');
+const abaNoServidor = (): Aba => 'resumo';
+
 /** Extrai o total de parcelas do sufixo "(3/12)" do nome (apenas exibição). */
 function totalDoNome(nome: string): number | undefined {
   const correspondencia = nome.match(/\((\d+)\/(\d+)\)\s*$/);
@@ -42,9 +63,13 @@ function valorCentavos(transacao: Transacao) {
   return reaisParaCentavos(Number(transacao.valor_real ?? transacao.valor_estimado));
 }
 
-function Indicador({ rotulo, valor, detalhe, icone, cor }: { rotulo: string; valor: string; detalhe?: string; icone: IconName; cor: string }) {
+function Indicador({ rotulo, valor, detalhe, icone, cor, onClick }: { rotulo: string; valor: string; detalhe?: string; icone: IconName; cor: string; onClick?: () => void }) {
+  const Elemento = onClick ? 'button' : 'div';
   return (
-    <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+    <Elemento
+      {...(onClick ? { type: 'button' as const, onClick } : {})}
+      className={`rounded-2xl border border-slate-200/80 bg-white p-4 text-left shadow-sm dark:border-slate-800 dark:bg-slate-900 ${onClick ? 'transition hover:border-emerald-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 active:scale-[0.99] dark:hover:border-emerald-800' : ''}`}
+    >
       <div className="mb-2.5 flex items-center gap-2">
         <span className={`flex h-8 w-8 items-center justify-center rounded-xl ${cor}`}>
           <Icon name={icone} size={17} />
@@ -53,7 +78,7 @@ function Indicador({ rotulo, valor, detalhe, icone, cor }: { rotulo: string; val
       </div>
       <p className="break-words text-lg font-bold tracking-tight tabular-nums">{valor}</p>
       {detalhe && <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">{detalhe}</p>}
-    </div>
+    </Elemento>
   );
 }
 
@@ -212,9 +237,18 @@ export default function Dashboard() {
   const [loading, setLoading] = useState(true);
   const [erroCarregamento, setErroCarregamento] = useState<string | null>(null);
   const [versao, setVersao] = useState(0);
+  const aba = useSyncExternalStore(assinarAba, lerAba, abaNoServidor);
+  const abasRef = useRef<Record<Aba, HTMLButtonElement | null>>({ resumo: null, lancamentos: null });
   const seletorMesRef = useRef<HTMLInputElement>(null);
 
   const recarregar = useCallback(() => setVersao((v) => v + 1), []);
+
+  // O HTML estático sai com "Resumo"; no navegador vale a última aba usada.
+  const escolherAba = (nova: Aba, focar = false) => {
+    window.localStorage.setItem(CHAVE_ABA, nova);
+    ouvintesAba.forEach((avisar) => avisar());
+    if (focar) abasRef.current[nova]?.focus();
+  };
   const operacoes = useOperacoesTransacao({ onConcluido: notificarAlteracao, mostrarMensagem: mostrar });
   const mesHoje = mesCorrente();
 
@@ -262,6 +296,7 @@ export default function Dashboard() {
   const mesAnterior = adicionarMeses(mesAtual, -1);
   const proximoMes = adicionarMeses(mesAtual, 1);
   const carregandoMes = loading || !resumo;
+  const pendentesDoMes = resumo ? resumo.contasPendentes + resumo.receitasPendentes : 0;
 
   const renderLista = (lista: Transacao[], tipo: TipoTransacao) => {
     if (carregandoMes) return <div className="px-5 py-6 text-center text-sm text-slate-500" role="status">Carregando...</div>;
@@ -381,175 +416,220 @@ export default function Dashboard() {
           </div>
         </section>
 
-        {/* 2-5. Indicadores */}
-        <section className="mb-5 grid grid-cols-2 gap-3">
-          <Indicador
-            rotulo="Receitas"
-            valor={resumo ? formatarCentavos(resumo.receitasCentavos) : '—'}
-            detalhe={resumo && resumo.receitasCentavos > 0 ? (resumo.aReceberCentavos > 0 ? `${formatarCentavos(resumo.recebidoCentavos)} recebido` : 'tudo recebido') : undefined}
-            icone="arrow-down-left"
-            cor="bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-400"
-          />
-          <Indicador
-            rotulo="Despesas"
-            valor={resumo ? formatarCentavos(resumo.despesasCentavos) : '—'}
-            detalhe={comprasNoCartao ? `inclui ${comprasNoCartao} no cartão` : undefined}
-            icone="arrow-up-right"
-            cor="bg-rose-50 text-rose-600 dark:bg-rose-950/50 dark:text-rose-400"
-          />
-          <Indicador
-            rotulo="A pagar"
-            valor={resumo ? formatarCentavos(resumo.aPagarCentavos) : '—'}
-            detalhe={resumo ? `${resumo.contasPendentes} ${resumo.contasPendentes === 1 ? 'conta pendente' : 'contas pendentes'}` : undefined}
-            icone="clock"
-            cor="bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-400"
-          />
-          <Indicador
-            rotulo="Faturas em aberto"
-            valor={resumo ? formatarCentavos(resumo.faturasEmAbertoCentavos) : '—'}
-            detalhe={doMes?.faturasDoMes.length ? 'vencem neste mês' : 'nenhuma neste mês'}
-            icone="credit-card"
-            cor="bg-sky-50 text-sky-700 dark:bg-sky-950/50 dark:text-sky-400"
-          />
-        </section>
-
-        {/* 6. Próximos vencimentos */}
-        <section className="mb-5" aria-labelledby="titulo-proximos">
-          <div className="mb-3 flex items-center justify-between">
-            <h2 id="titulo-proximos" className="text-base font-bold">Próximos vencimentos</h2>
-            <span className="text-xs text-slate-500 dark:text-slate-400">próximos 30 dias</span>
+        {/* Abas */}
+        <div className="sticky top-0 z-30 -mx-4 mb-4 bg-slate-50/95 px-4 py-2 backdrop-blur-xl dark:bg-slate-950/95 sm:-mx-5 sm:px-5">
+          <div role="tablist" aria-label="Seções do painel" className="grid grid-cols-2 gap-1 rounded-2xl border border-slate-200/80 bg-white p-1 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+            {ABAS.map(({ id, rotulo }, indice) => {
+              const ativa = aba === id;
+              return (
+                <button
+                  key={id}
+                  ref={(el) => { abasRef.current[id] = el; }}
+                  type="button"
+                  role="tab"
+                  id={`aba-${id}`}
+                  aria-selected={ativa}
+                  aria-controls={`painel-${id}`}
+                  tabIndex={ativa ? 0 : -1}
+                  onClick={() => escolherAba(id)}
+                  onKeyDown={(e) => {
+                    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+                    e.preventDefault();
+                    escolherAba(ABAS[(indice + (e.key === 'ArrowRight' ? 1 : ABAS.length - 1)) % ABAS.length].id, true);
+                  }}
+                  className={`flex items-center justify-center gap-1.5 rounded-xl py-2 text-sm font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${
+                    ativa ? 'bg-emerald-600 text-white shadow-sm' : 'text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  {rotulo}
+                  {id === 'lancamentos' && pendentesDoMes > 0 && (
+                    <span
+                      className={`min-w-5 rounded-full px-1.5 text-[11px] tabular-nums ${ativa ? 'bg-white/25' : 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'}`}
+                      aria-label={`${pendentesDoMes} ${pendentesDoMes === 1 ? 'pendente' : 'pendentes'}`}
+                    >
+                      {pendentesDoMes}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
           </div>
-          <div className="overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
-            {!painel ? (
-              <p className="px-5 py-6 text-center text-sm text-slate-500" role="status">Carregando...</p>
-            ) : painel.proximos.length === 0 ? (
-              <p className="px-5 py-6 text-center text-sm text-slate-500 dark:text-slate-400">Nada vencendo nos próximos 30 dias.</p>
-            ) : (
-              <ul className="divide-y divide-slate-100 dark:divide-slate-800">
-                {painel.proximos.map((c) => (
-                  <LinhaCompromisso
-                    key={c.chave}
-                    compromisso={c}
-                    hoje={painel.hoje}
-                    pagando={operacoes.pagandoId === c.id}
-                    onPagar={() => operacoes.alternarPagamento({ id: c.id, nome: c.nome, parcelamento_id: null, numero_parcela: null, status_pagamento: 'pendente', pago_em: null, tipo: 'despesa', valor_estimado: centavosParaReais(c.valorCentavos), valor_real: null })}
-                  />
+        </div>
+
+        <div role="tabpanel" id="painel-resumo" aria-labelledby="aba-resumo" hidden={aba !== 'resumo'}>
+          {/* 2-5. Indicadores */}
+          <section className="mb-5 grid grid-cols-2 gap-3">
+            <Indicador
+              rotulo="Receitas"
+              valor={resumo ? formatarCentavos(resumo.receitasCentavos) : '—'}
+              detalhe={resumo && resumo.receitasCentavos > 0 ? (resumo.aReceberCentavos > 0 ? `${formatarCentavos(resumo.recebidoCentavos)} recebido` : 'tudo recebido') : undefined}
+              icone="arrow-down-left"
+              cor="bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-400"
+            />
+            <Indicador
+              rotulo="Despesas"
+              valor={resumo ? formatarCentavos(resumo.despesasCentavos) : '—'}
+              detalhe={comprasNoCartao ? `inclui ${comprasNoCartao} no cartão` : undefined}
+              icone="arrow-up-right"
+              cor="bg-rose-50 text-rose-600 dark:bg-rose-950/50 dark:text-rose-400"
+            />
+            <Indicador
+              rotulo="A pagar"
+            onClick={() => escolherAba('lancamentos')}
+              valor={resumo ? formatarCentavos(resumo.aPagarCentavos) : '—'}
+              detalhe={resumo ? `${resumo.contasPendentes} ${resumo.contasPendentes === 1 ? 'conta pendente' : 'contas pendentes'}` : undefined}
+              icone="clock"
+              cor="bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-400"
+            />
+            <Indicador
+              rotulo="Faturas em aberto"
+              valor={resumo ? formatarCentavos(resumo.faturasEmAbertoCentavos) : '—'}
+              detalhe={doMes?.faturasDoMes.length ? 'vencem neste mês' : 'nenhuma neste mês'}
+              icone="credit-card"
+              cor="bg-sky-50 text-sky-700 dark:bg-sky-950/50 dark:text-sky-400"
+            />
+          </section>
+
+          {/* 6. Próximos vencimentos */}
+          <section className="mb-5" aria-labelledby="titulo-proximos">
+            <div className="mb-3 flex items-center justify-between">
+              <h2 id="titulo-proximos" className="text-base font-bold">Próximos vencimentos</h2>
+              <span className="text-xs text-slate-500 dark:text-slate-400">próximos 30 dias</span>
+            </div>
+            <div className="overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
+              {!painel ? (
+                <p className="px-5 py-6 text-center text-sm text-slate-500" role="status">Carregando...</p>
+              ) : painel.proximos.length === 0 ? (
+                <p className="px-5 py-6 text-center text-sm text-slate-500 dark:text-slate-400">Nada vencendo nos próximos 30 dias.</p>
+              ) : (
+                <ul className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {painel.proximos.map((c) => (
+                    <LinhaCompromisso
+                      key={c.chave}
+                      compromisso={c}
+                      hoje={painel.hoje}
+                      pagando={operacoes.pagandoId === c.id}
+                      onPagar={() => operacoes.alternarPagamento({ id: c.id, nome: c.nome, parcelamento_id: null, numero_parcela: null, status_pagamento: 'pendente', pago_em: null, tipo: 'despesa', valor_estimado: centavosParaReais(c.valorCentavos), valor_real: null })}
+                    />
+                  ))}
+                </ul>
+              )}
+            </div>
+          </section>
+
+          {/* 7. Compromissos futuros */}
+          {painel && painel.futuros.some((m) => m.totalCentavos > 0) && (
+            <section className="mb-5 rounded-3xl border border-slate-200/80 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900" aria-labelledby="titulo-futuros">
+              <h2 id="titulo-futuros" className="font-bold">Compromissos futuros</h2>
+              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Contas pendentes, parcelas e faturas já previstas.</p>
+              <ul className="mt-4 space-y-2.5">
+                {painel.futuros.map((m) => (
+                  <li key={m.mes}>
+                    <button
+                      type="button"
+                      onClick={() => irParaMes(m.mes)}
+                      className="grid w-full grid-cols-[4.5rem_1fr_auto] items-center gap-3 rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+                      aria-label={`${formatarMes(m.mes)}: ${formatarCentavos(m.totalCentavos)}. Ver o mês.`}
+                    >
+                      <span className="text-xs font-semibold capitalize text-slate-500 dark:text-slate-400">{formatarMesCurto(m.mes)}</span>
+                      <span className="flex h-2.5 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+                        <span className="h-full bg-amber-400" style={{ width: `${(m.contasCentavos / maiorFuturo) * 100}%` }} />
+                        <span className="h-full bg-sky-500" style={{ width: `${(m.faturasCentavos / maiorFuturo) * 100}%` }} />
+                      </span>
+                      <span className="text-xs font-bold tabular-nums">{formatarCentavos(m.totalCentavos)}</span>
+                    </button>
+                  </li>
                 ))}
               </ul>
-            )}
-          </div>
-        </section>
-
-        {/* 7. Compromissos futuros */}
-        {painel && painel.futuros.some((m) => m.totalCentavos > 0) && (
-          <section className="mb-5 rounded-3xl border border-slate-200/80 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900" aria-labelledby="titulo-futuros">
-            <h2 id="titulo-futuros" className="font-bold">Compromissos futuros</h2>
-            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Contas pendentes, parcelas e faturas já previstas.</p>
-            <ul className="mt-4 space-y-2.5">
-              {painel.futuros.map((m) => (
-                <li key={m.mes}>
-                  <button
-                    type="button"
-                    onClick={() => irParaMes(m.mes)}
-                    className="grid w-full grid-cols-[4.5rem_1fr_auto] items-center gap-3 rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
-                    aria-label={`${formatarMes(m.mes)}: ${formatarCentavos(m.totalCentavos)}. Ver o mês.`}
-                  >
-                    <span className="text-xs font-semibold capitalize text-slate-500 dark:text-slate-400">{formatarMesCurto(m.mes)}</span>
-                    <span className="flex h-2.5 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
-                      <span className="h-full bg-amber-400" style={{ width: `${(m.contasCentavos / maiorFuturo) * 100}%` }} />
-                      <span className="h-full bg-sky-500" style={{ width: `${(m.faturasCentavos / maiorFuturo) * 100}%` }} />
-                    </span>
-                    <span className="text-xs font-bold tabular-nums">{formatarCentavos(m.totalCentavos)}</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-            <div className="mt-3 flex gap-4 text-[11px] text-slate-500 dark:text-slate-400">
-              <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-amber-400" />Contas e parcelas</span>
-              <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-sky-500" />Faturas</span>
-            </div>
-          </section>
-        )}
-
-        {/* Gastos por categoria */}
-        <section className="mb-5 rounded-3xl border border-slate-200/80 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
-          <div className="mb-5 flex items-start justify-between gap-3">
-            <div>
-              <h2 className="font-bold">Gastos por categoria</h2>
-              <p className="mt-1 text-xs leading-relaxed text-slate-500 dark:text-slate-400">Em relação às receitas do mês.</p>
-            </div>
-            <span className="shrink-0 rounded-lg bg-slate-100 px-2 py-1 text-[10px] font-bold text-slate-500 dark:bg-slate-800 dark:text-slate-300">50 / 30 / 20</span>
-          </div>
-          <div className="space-y-5">
-            {CATEGORIAS.map((c) => (
-              <CategoryProgress
-                key={c.id}
-                title={c.nome}
-                valueCentavos={resumo?.porCategoria[c.id] ?? 0}
-                percentage={percentual(resumo?.porCategoria[c.id] ?? 0)}
-                color={CORES_CATEGORIA[c.id]}
-              />
-            ))}
-          </div>
-        </section>
-
-        {/* Faturas do mês */}
-        {doMes && doMes.faturasDoMes.length > 0 && (
-          <section className="mb-5" aria-labelledby="titulo-faturas">
-            <h2 id="titulo-faturas" className="mb-3 text-base font-bold">Faturas que vencem neste mês</h2>
-            <ul className="divide-y divide-slate-100 overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-sm dark:divide-slate-800 dark:border-slate-800 dark:bg-slate-900">
-              {doMes.faturasDoMes.map((f) => {
-                const falta = Math.max(0, f.totalCentavos - f.pagoCentavos);
-                const vencida = falta > 0 && compararDatas(f.data_vencimento, doMes.hoje) < 0;
-                return (
-                  <li key={f.id}>
-                    <Link href={`/cartoes?id=${f.cartao_id}&fatura=${f.id}`} className="flex items-center gap-3 px-4 py-3.5 transition hover:bg-slate-50 dark:hover:bg-slate-800/50">
-                      <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl ${COR_ORIGEM.fatura}`}>
-                        <Icon name="credit-card" size={18} />
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-sm font-semibold">{f.cartao_nome}</span>
-                        <span className={`block text-xs ${vencida ? 'font-semibold text-rose-600 dark:text-rose-400' : 'text-slate-500 dark:text-slate-400'}`}>
-                          Vence {formatarDataCurta(f.data_vencimento)} ·{' '}
-                          {falta === 0 ? ROTULO_STATUS_FATURA.paga : vencida ? `vencida, falta ${formatarCentavos(falta)}` : `falta ${formatarCentavos(falta)}`}
-                        </span>
-                      </span>
-                      <span className="shrink-0 text-sm font-bold tabular-nums text-rose-600 dark:text-rose-400">−{formatarCentavos(f.totalCentavos)}</span>
-                      <Icon name="chevron-right" size={16} />
-                    </Link>
-                  </li>
-                );
-              })}
-            </ul>
-          </section>
-        )}
-
-        {/* Despesas */}
-        <section className="mb-6" aria-labelledby="titulo-despesas">
-          <div className="mb-3 flex items-center justify-between">
-            <h2 id="titulo-despesas" className="text-base font-bold">Despesas do mês</h2>
-            <span className="rounded-full bg-rose-50 px-2.5 py-1 text-xs font-bold text-rose-600 dark:bg-rose-950/50 dark:text-rose-400">{listaDespesas.length}</span>
-          </div>
-          <div className="overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
-            {renderLista(listaDespesas, 'despesa')}
-          </div>
-          {comprasNoCartao > 0 && (
-            <p className="mt-2 px-1 text-xs text-slate-500 dark:text-slate-400">
-              {comprasNoCartao === 1 ? 'A compra no cartão deste mês está' : `As ${comprasNoCartao} compras no cartão deste mês estão`} nas faturas acima.
-            </p>
+              <div className="mt-3 flex gap-4 text-[11px] text-slate-500 dark:text-slate-400">
+                <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-amber-400" />Contas e parcelas</span>
+                <span className="flex items-center gap-1.5"><span className="h-2 w-2 rounded-full bg-sky-500" />Faturas</span>
+              </div>
+            </section>
           )}
-        </section>
 
-        {/* Receitas */}
-        <section className="mb-6" aria-labelledby="titulo-receitas">
-          <div className="mb-3 flex items-center justify-between">
-            <h2 id="titulo-receitas" className="text-base font-bold">Receitas do mês</h2>
-            <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-400">{listaReceitas.length}</span>
-          </div>
-          <div className="overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
-            {renderLista(listaReceitas, 'receita')}
-          </div>
-        </section>
+          {/* Gastos por categoria */}
+          <section className="mb-5 rounded-3xl border border-slate-200/80 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+            <div className="mb-5 flex items-start justify-between gap-3">
+              <div>
+                <h2 className="font-bold">Gastos por categoria</h2>
+                <p className="mt-1 text-xs leading-relaxed text-slate-500 dark:text-slate-400">Em relação às receitas do mês.</p>
+              </div>
+              <span className="shrink-0 rounded-lg bg-slate-100 px-2 py-1 text-[10px] font-bold text-slate-500 dark:bg-slate-800 dark:text-slate-300">50 / 30 / 20</span>
+            </div>
+            <div className="space-y-5">
+              {CATEGORIAS.map((c) => (
+                <CategoryProgress
+                  key={c.id}
+                  title={c.nome}
+                  valueCentavos={resumo?.porCategoria[c.id] ?? 0}
+                  percentage={percentual(resumo?.porCategoria[c.id] ?? 0)}
+                  color={CORES_CATEGORIA[c.id]}
+                />
+              ))}
+            </div>
+          </section>
+        </div>
+
+        <div role="tabpanel" id="painel-lancamentos" aria-labelledby="aba-lancamentos" hidden={aba !== 'lancamentos'}>
+          {/* Faturas do mês */}
+          {doMes && doMes.faturasDoMes.length > 0 && (
+            <section className="mb-5" aria-labelledby="titulo-faturas">
+              <h2 id="titulo-faturas" className="mb-3 text-base font-bold">Faturas que vencem neste mês</h2>
+              <ul className="divide-y divide-slate-100 overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-sm dark:divide-slate-800 dark:border-slate-800 dark:bg-slate-900">
+                {doMes.faturasDoMes.map((f) => {
+                  const falta = Math.max(0, f.totalCentavos - f.pagoCentavos);
+                  const vencida = falta > 0 && compararDatas(f.data_vencimento, doMes.hoje) < 0;
+                  return (
+                    <li key={f.id}>
+                      <Link href={`/cartoes?id=${f.cartao_id}&fatura=${f.id}`} className="flex items-center gap-3 px-4 py-3.5 transition hover:bg-slate-50 dark:hover:bg-slate-800/50">
+                        <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl ${COR_ORIGEM.fatura}`}>
+                          <Icon name="credit-card" size={18} />
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-sm font-semibold">{f.cartao_nome}</span>
+                          <span className={`block text-xs ${vencida ? 'font-semibold text-rose-600 dark:text-rose-400' : 'text-slate-500 dark:text-slate-400'}`}>
+                            Vence {formatarDataCurta(f.data_vencimento)} ·{' '}
+                            {falta === 0 ? ROTULO_STATUS_FATURA.paga : vencida ? `vencida, falta ${formatarCentavos(falta)}` : `falta ${formatarCentavos(falta)}`}
+                          </span>
+                        </span>
+                        <span className="shrink-0 text-sm font-bold tabular-nums text-rose-600 dark:text-rose-400">−{formatarCentavos(f.totalCentavos)}</span>
+                        <Icon name="chevron-right" size={16} />
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          )}
+
+          {/* Despesas */}
+          <section className="mb-6" aria-labelledby="titulo-despesas">
+            <div className="mb-3 flex items-center justify-between">
+              <h2 id="titulo-despesas" className="text-base font-bold">Despesas do mês</h2>
+              <span className="rounded-full bg-rose-50 px-2.5 py-1 text-xs font-bold text-rose-600 dark:bg-rose-950/50 dark:text-rose-400">{listaDespesas.length}</span>
+            </div>
+            <div className="overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
+              {renderLista(listaDespesas, 'despesa')}
+            </div>
+            {comprasNoCartao > 0 && (
+              <p className="mt-2 px-1 text-xs text-slate-500 dark:text-slate-400">
+                {comprasNoCartao === 1 ? 'A compra no cartão deste mês está' : `As ${comprasNoCartao} compras no cartão deste mês estão`} nas faturas acima.
+              </p>
+            )}
+          </section>
+
+          {/* Receitas */}
+          <section className="mb-6" aria-labelledby="titulo-receitas">
+            <div className="mb-3 flex items-center justify-between">
+              <h2 id="titulo-receitas" className="text-base font-bold">Receitas do mês</h2>
+              <span className="rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-400">{listaReceitas.length}</span>
+            </div>
+            <div className="overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
+              {renderLista(listaReceitas, 'receita')}
+            </div>
+          </section>
+        </div>
       </div>
 
       {operacoes.dialogo}
