@@ -2,7 +2,15 @@
 
 import Link from 'next/link';
 import { type ReactNode, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { buscarPainel, desfazerPagosEmLote, marcarPagosEmLote, type Painel } from '@/app/actions';
+import {
+  buscarEmTodosOsMeses,
+  buscarPainel,
+  desfazerPagosEmLote,
+  marcarPagosEmLote,
+  type LancamentoBusca,
+  type Painel,
+  type ResultadoBusca,
+} from '@/app/actions';
 import { useApp } from '@/app/components/AppShell';
 import BadgeSituacao from '@/app/components/BadgeSituacao';
 import Icon, { type IconName } from '@/app/components/Icon';
@@ -21,6 +29,7 @@ import {
   faturaCorresponde,
   filtroAtivo,
   lancamentoCorresponde,
+  normalizarBusca,
   selecionavelEmLote,
 } from '@/app/lib/filtros';
 import { situacaoParcela } from '@/app/lib/parcelamentos';
@@ -130,6 +139,46 @@ const SITUACOES: { id: Exclude<SituacaoFiltro, 'todas'>; rotulo: string }[] = [
   { id: 'pendentes', rotulo: 'Pendentes' },
   { id: 'quitadas', rotulo: 'Pagas e recebidas' },
 ];
+
+function situacaoBusca(r: LancamentoBusca, mesHoje: string): string {
+  if (r.tipo === 'receita') return r.status_pagamento === 'pendente' ? 'A receber' : 'Recebida';
+  if (r.fatura_id) return 'No cartão';
+  if (r.status_pagamento === 'pago') return 'Paga';
+  if (r.status_pagamento === null) return 'Sem status';
+  return r.mes_referencia < mesHoje ? 'Vencida' : 'Pendente';
+}
+
+function LinhaBusca({ r, mesHoje, ultima, onAbrir }: { r: LancamentoBusca; mesHoje: string; ultima: boolean; onAbrir: () => void }) {
+  const receita = r.tipo === 'receita';
+  const origem: OrigemCompromisso = r.fatura_id ? 'fatura' : r.recorrencia_id ? 'recorrente' : r.parcelamento_id ? 'parcela' : 'avulsa';
+  const detalhes = [
+    receita ? 'Receita' : nomeCategoria(r.categoria_id) || 'Despesa',
+    situacaoBusca(r, mesHoje),
+    r.data_vencimento ? `vence ${formatarDataCurta(r.data_vencimento)}` : null,
+  ].filter(Boolean).join(' · ');
+
+  return (
+    <li>
+      <button
+        type="button"
+        onClick={onAbrir}
+        className={`flex w-full items-center gap-3 px-4 py-3 text-left transition hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-emerald-500 dark:hover:bg-slate-800/50 ${!ultima ? 'border-b border-slate-100 dark:border-slate-800' : ''}`}
+      >
+        <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${receita ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-400' : COR_ORIGEM[origem]}`}>
+          <Icon name={receita ? 'arrow-down-left' : ICONE_ORIGEM[origem]} size={17} />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-sm font-semibold">{r.nome}</span>
+          <span className="block truncate text-xs text-slate-500 dark:text-slate-400">{detalhes}</span>
+        </span>
+        <span className={`shrink-0 text-sm font-bold tabular-nums ${receita ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}`}>
+          {receita ? '+' : '−'}{formatarCentavos(reaisParaCentavos(Number(r.valor_real ?? r.valor_estimado)))}
+        </span>
+        <Icon name="chevron-right" size={16} />
+      </button>
+    </li>
+  );
+}
 
 interface SelecaoLinha {
   /** Modo de seleção ligado na lista. */
@@ -334,6 +383,9 @@ export default function Dashboard() {
   const [selecionando, setSelecionando] = useState(false);
   const [selecionados, setSelecionados] = useState<ReadonlySet<string>>(() => new Set());
   const [marcandoLote, setMarcandoLote] = useState(false);
+  // Busca em todos os meses (só com texto; os filtros valem sobre o resultado).
+  const [escopoBusca, setEscopoBusca] = useState<'mes' | 'todos'>('mes');
+  const [buscaGlobal, setBuscaGlobal] = useState<{ chave: string; resultado: ResultadoBusca | null; erro: string | null } | null>(null);
   const seletorMesRef = useRef<HTMLInputElement>(null);
 
   const recarregar = useCallback(() => setVersao((v) => v + 1), []);
@@ -368,6 +420,26 @@ export default function Dashboard() {
     };
   }, [mesAtual, versao, versaoDados]);
 
+  const textoBusca = normalizarBusca(filtro.texto);
+  const buscaEmTodos = escopoBusca === 'todos' && textoBusca.length >= 2;
+
+  useEffect(() => {
+    if (!buscaEmTodos) return;
+    let cancelado = false;
+    const espera = window.setTimeout(() => {
+      buscarEmTodosOsMeses(textoBusca)
+        .then((resultado) => !cancelado && setBuscaGlobal({ chave: textoBusca, resultado, erro: null }))
+        .catch((error) => {
+          console.error('Erro na busca:', error);
+          if (!cancelado) setBuscaGlobal({ chave: textoBusca, resultado: null, erro: 'Não foi possível buscar agora.' });
+        });
+    }, 350);
+    return () => {
+      cancelado = true;
+      window.clearTimeout(espera);
+    };
+  }, [buscaEmTodos, textoBusca, versaoDados]);
+
   const irParaMes = (mes: string) => {
     if (mes === mesAtual) return;
     setLoading(true);
@@ -389,6 +461,22 @@ export default function Dashboard() {
   const totalResultados = listaDespesas.length + listaReceitas.length + faturasVisiveis.length;
   const comprasNoCartao = transacoes.filter((t) => t.fatura_id).length;
   const alterarFiltro = (parcial: Partial<FiltroLancamentos>) => setFiltro((atual) => ({ ...atual, ...parcial }));
+
+  const buscaAtual = buscaEmTodos && buscaGlobal?.chave === textoBusca ? buscaGlobal : null;
+  const resultadosGlobais = (buscaAtual?.resultado?.resultados ?? []).filter((r) => lancamentoCorresponde(r, filtro, mesHoje));
+  const gruposGlobais: { mes: string; itens: LancamentoBusca[] }[] = [];
+  for (const r of resultadosGlobais) {
+    const ultimo = gruposGlobais[gruposGlobais.length - 1];
+    if (ultimo?.mes === r.mes_referencia) ultimo.itens.push(r);
+    else gruposGlobais.push({ mes: r.mes_referencia, itens: [r] });
+  }
+
+  const abrirResultado = (mes: string) => {
+    setEscopoBusca('mes');
+    irParaMes(mes);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
 
   // Só contam os selecionados que continuam visíveis (mês e filtros atuais).
   const selecionaveis = [...listaDespesas, ...listaReceitas].filter(selecionavelEmLote);
@@ -449,6 +537,15 @@ export default function Dashboard() {
   const proximoMes = adicionarMeses(mesAtual, 1);
   const carregandoMes = loading || !resumo;
   const pendentesDoMes = resumo ? resumo.contasPendentes + resumo.receitasPendentes : 0;
+  const statusBusca = selecionando
+    ? 'Toque nos pendentes para selecionar'
+    : buscaEmTodos
+      ? !buscaAtual
+        ? 'Buscando em todos os meses...'
+        : buscaAtual.erro ?? `${resultadosGlobais.length} ${resultadosGlobais.length === 1 ? 'resultado' : 'resultados'} em todos os meses${buscaAtual.resultado?.mais ? ' (os mais recentes)' : ''}`
+      : comFiltro
+        ? carregandoMes ? 'Buscando...' : `${totalResultados} ${totalResultados === 1 ? 'resultado' : 'resultados'} em ${formatarMes(mesAtual)}`
+        : '';
 
   const renderLista = (lista: Transacao[], tipo: TipoTransacao) => {
     if (carregandoMes) return <div className="px-5 py-6 text-center text-sm text-slate-500" role="status">Carregando...</div>;
@@ -744,7 +841,7 @@ export default function Dashboard() {
                 value={filtro.texto}
                 onChange={(e) => alterarFiltro({ texto: e.target.value })}
                 placeholder="Buscar por nome ou categoria"
-                aria-label="Buscar lançamentos do mês"
+                aria-label="Buscar lançamentos"
                 enterKeyHint="search"
                 autoComplete="off"
                 className="w-full rounded-2xl border border-slate-200 bg-white py-2.5 pl-10 pr-10 text-sm outline-none transition placeholder:text-slate-400 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/30 dark:border-slate-800 dark:bg-slate-900 [&::-webkit-search-cancel-button]:hidden"
@@ -760,6 +857,27 @@ export default function Dashboard() {
                 </button>
               )}
             </div>
+            {filtro.texto.trim() && (
+              <div role="radiogroup" aria-label="Onde buscar" className="grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1 text-xs font-bold dark:bg-slate-900">
+                {([['mes', `Em ${formatarMesCurto(mesAtual)}`], ['todos', 'Todos os meses']] as const).map(([valor, rotulo]) => (
+                  <button
+                    key={valor}
+                    type="button"
+                    role="radio"
+                    aria-checked={escopoBusca === valor}
+                    onClick={() => {
+                      setEscopoBusca(valor);
+                      if (valor === 'todos') sairDaSelecao();
+                    }}
+                    className={`rounded-lg py-1.5 capitalize transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${
+                      escopoBusca === valor ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-700 dark:text-white' : 'text-slate-500 dark:text-slate-400'
+                    }`}
+                  >
+                    {rotulo}
+                  </button>
+                ))}
+              </div>
+            )}
             <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:-mx-5 sm:px-5" aria-label="Filtros">
               {SITUACOES.map(({ id, rotulo }) => (
                 <Chip key={id} ativo={filtro.situacao === id} onClick={() => alterarFiltro({ situacao: filtro.situacao === id ? 'todas' : id })}>
@@ -778,13 +896,7 @@ export default function Dashboard() {
               ))}
             </div>
             <div className="flex min-h-6 items-center justify-between gap-3 px-1 text-xs text-slate-500 dark:text-slate-400">
-              <span role="status">
-                {selecionando
-                  ? 'Toque nos pendentes para selecionar'
-                  : comFiltro
-                    ? carregandoMes ? 'Buscando...' : `${totalResultados} ${totalResultados === 1 ? 'resultado' : 'resultados'} em ${formatarMes(mesAtual)}`
-                    : ''}
-              </span>
+              <span role="status">{statusBusca}</span>
               <span className="flex shrink-0 items-center gap-3 font-bold">
                 {selecionando ? (
                   <>
@@ -808,20 +920,50 @@ export default function Dashboard() {
                         Limpar filtros
                       </button>
                     )}
-                    <button
-                      type="button"
-                      onClick={() => setSelecionando(true)}
-                      disabled={carregandoMes}
-                      className="text-emerald-700 hover:underline disabled:opacity-50 dark:text-emerald-400"
-                    >
-                      Selecionar
-                    </button>
+                    {!buscaEmTodos && (
+                      <button
+                        type="button"
+                        onClick={() => setSelecionando(true)}
+                        disabled={carregandoMes}
+                        className="text-emerald-700 hover:underline disabled:opacity-50 dark:text-emerald-400"
+                      >
+                        Selecionar
+                      </button>
+                    )}
                   </>
                 )}
               </span>
             </div>
           </div>
 
+          {/* Resultados em todos os meses */}
+          {buscaEmTodos && (
+            <section aria-label="Resultados em todos os meses" className="mb-6 space-y-4">
+              {buscaAtual && !buscaAtual.erro && gruposGlobais.length === 0 && (
+                <p className="rounded-3xl border border-slate-200/80 bg-white px-5 py-6 text-center text-sm text-slate-500 shadow-sm dark:border-slate-800 dark:bg-slate-900 dark:text-slate-400">
+                  Nada encontrado em nenhum mês.
+                </p>
+              )}
+              {gruposGlobais.map((grupo) => (
+                <div key={grupo.mes}>
+                  <div className="mb-2 flex items-center justify-between px-1">
+                    <h3 className="text-sm font-bold capitalize">{formatarMes(grupo.mes)}</h3>
+                    <button type="button" onClick={() => abrirResultado(grupo.mes)} className="text-xs font-bold text-emerald-700 hover:underline dark:text-emerald-400">
+                      Ver mês
+                    </button>
+                  </div>
+                  <ul className="overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
+                    {grupo.itens.map((r, indice) => (
+                      <LinhaBusca key={r.id} r={r} mesHoje={mesHoje} ultima={indice === grupo.itens.length - 1} onAbrir={() => abrirResultado(grupo.mes)} />
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </section>
+          )}
+
+          {!buscaEmTodos && (
+          <>
           {/* Faturas do mês */}
           {doMes && faturasVisiveis.length > 0 && (
             <section className="mb-5" aria-labelledby="titulo-faturas">
@@ -881,10 +1023,12 @@ export default function Dashboard() {
             </div>
           </section>
           )}
+          </>
+          )}
         </div>
       </div>
 
-      {selecionando && aba === 'lancamentos' && (
+      {selecionando && aba === 'lancamentos' && !buscaEmTodos && (
         <div className="fixed inset-x-0 bottom-[calc(max(env(safe-area-inset-bottom),8px)+96px)] z-50 px-4">
           <div className="mx-auto flex max-w-lg items-center gap-3 rounded-2xl bg-slate-900 p-2 pl-4 text-white shadow-xl dark:bg-slate-800">
             <span className="flex-1 text-sm font-semibold" aria-live="polite">

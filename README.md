@@ -24,7 +24,7 @@ O botão **+** da barra inferior abre Nova despesa, Nova receita, Compra no cart
 
 **Painel financeiro:**
 - Duas abas: *Resumo* (indicadores, vencimentos, compromissos e categorias) e *Lançamentos* (faturas, despesas e receitas do mês, com o número de pendências). O app lembra a última aba usada.
-- Busca e filtros em Lançamentos: por nome ou categoria (sem diferenciar acentos), pendentes ou pagas/recebidas e por categoria. A busca encontra também as compras no cartão, que normalmente ficam dentro das faturas.
+- Busca e filtros em Lançamentos: por nome ou categoria (sem diferenciar acentos), pendentes ou pagas/recebidas e por categoria. A busca encontra também as compras no cartão, que normalmente ficam dentro das faturas. Com texto digitado, dá para trocar para *Todos os meses*: os resultados vêm agrupados por mês (os 50 mais recentes) e tocar em um abre o mês já filtrado.
 - *Disponível agora:* o que já foi recebido no mês menos o que já foi pago, com o total ainda a receber logo abaixo.
 - *Saldo previsto:* receitas menos despesas.
 - Receitas, despesas, contas a pagar e faturas em aberto.
@@ -138,6 +138,7 @@ As migrations ficam em `supabase/migrations/` e devem ser aplicadas **em ordem**
 5. `20261201150000_fase5_resumo_faturas.sql`
 6. `20261201180000_fase6_remove_criar_recorrencia_v1.sql`
 7. `20261201210000_fase7_carregar_painel.sql`
+8. `20261202090000_fase8_buscar_lancamentos.sql`
 
 Pelo SQL Editor do Supabase, cole cada arquivo entre `BEGIN;` e `COMMIT;`. Elas verificam o esquema antes de alterar qualquer coisa, abortam se algo divergir, podem ser executadas mais de uma vez e não alteram dados existentes. O script `supabase/diagnostico_esquema.sql` (somente leitura) ajuda a conferir o banco antes.
 
