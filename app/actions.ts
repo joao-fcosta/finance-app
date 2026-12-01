@@ -552,6 +552,112 @@ export async function definirPagamento(
   }, 'Não foi possível atualizar o pagamento.')
 }
 
+const MAX_LOTE = 300
+const FORMATO_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+function validarIds(ids: unknown): string[] {
+  if (!Array.isArray(ids) || ids.length === 0) throw new ErroValidacao('Selecione ao menos um lançamento.')
+  if (ids.length > MAX_LOTE) throw new ErroValidacao(`Selecione no máximo ${MAX_LOTE} lançamentos por vez.`)
+  if (!ids.every((id) => typeof id === 'string' && FORMATO_UUID.test(id))) throw new ErroValidacao('Seleção inválida.')
+  return [...new Set(ids as string[])]
+}
+
+/** Status anterior de cada item marcado em lote (para o "Desfazer"). */
+export interface AlteracaoLote {
+  pendentes: string[]
+  semStatus: string[]
+}
+
+/**
+ * Marca vários lançamentos como pagos/recebidos de uma vez. Só altera o
+ * que está pendente (ou despesa sem status): nada já pago tem a data
+ * sobrescrita. Compras no cartão ficam de fora (pagas pela fatura).
+ */
+export async function marcarPagosEmLote(ids: string[]): Promise<Resultado<AlteracaoLote>> {
+  return executar(async () => {
+    const { supabase, user } = await obterContexto()
+    const selecionados = validarIds(ids)
+
+    const { data: linhas, error: buscaError } = await supabase
+      .from('transacoes')
+      .select('id, tipo, status_pagamento')
+      .eq('usuario_id', user.id)
+      .is('fatura_id', null)
+      .in('id', selecionados)
+
+    if (buscaError) {
+      return { ok: false, erro: mensagemDoBanco(buscaError, 'Não foi possível atualizar os lançamentos.') }
+    }
+
+    // Receita sem status já conta como recebida; despesa sem status, não.
+    const alvos = (linhas ?? []).filter(
+      (t) => t.status_pagamento === 'pendente' || (t.status_pagamento === null && t.tipo === 'despesa')
+    )
+    if (alvos.length === 0) {
+      return { ok: false, erro: 'Nenhum dos selecionados está pendente.' }
+    }
+
+    const { error } = await supabase
+      .from('transacoes')
+      .update({ status_pagamento: 'pago', pago_em: new Date().toISOString() })
+      .eq('usuario_id', user.id)
+      .in('id', alvos.map((t) => t.id))
+
+    if (error) {
+      return { ok: false, erro: mensagemDoBanco(error, 'Não foi possível atualizar os lançamentos.') }
+    }
+
+    const receitas = alvos.filter((t) => t.tipo === 'receita').length
+    const n = alvos.length
+    const mensagem =
+      receitas === 0
+        ? `${n} ${n === 1 ? 'conta marcada como paga' : 'contas marcadas como pagas'}.`
+        : receitas === n
+          ? `${n} ${n === 1 ? 'receita marcada como recebida' : 'receitas marcadas como recebidas'}.`
+          : `${n} lançamentos marcados como pagos ou recebidos.`
+
+    return {
+      ok: true,
+      mensagem,
+      dados: {
+        pendentes: alvos.filter((t) => t.status_pagamento === 'pendente').map((t) => t.id),
+        semStatus: alvos.filter((t) => t.status_pagamento === null).map((t) => t.id),
+      },
+    }
+  }, 'Não foi possível atualizar os lançamentos.')
+}
+
+/** Desfaz um marcarPagosEmLote, devolvendo cada item ao status anterior. */
+export async function desfazerPagosEmLote(alteracao: AlteracaoLote): Promise<Resultado> {
+  return executar(async () => {
+    const { supabase, user } = await obterContexto()
+    const grupos: [string[], 'pendente' | null][] = [
+      [alteracao.pendentes ?? [], 'pendente'],
+      [alteracao.semStatus ?? [], null],
+    ]
+    let total = 0
+
+    for (const [ids, status] of grupos) {
+      if (ids.length === 0) continue
+      const validos = validarIds(ids)
+      const { data, error } = await supabase
+        .from('transacoes')
+        .update({ status_pagamento: status, pago_em: null, valor_real: null })
+        .eq('usuario_id', user.id)
+        .eq('status_pagamento', 'pago')
+        .in('id', validos)
+        .select('id')
+
+      if (error) {
+        return { ok: false, erro: mensagemDoBanco(error, 'Não foi possível desfazer.') }
+      }
+      total += data?.length ?? 0
+    }
+
+    return { ok: true, mensagem: `${total} ${total === 1 ? 'lançamento voltou' : 'lançamentos voltaram'} a ficar pendente.` }
+  }, 'Não foi possível desfazer.')
+}
+
 /**
  * Valor efetivamente pago (despesa) ou recebido (receita), quando difere
  * do previsto. Igual ao previsto → valor_real fica vazio. Só para

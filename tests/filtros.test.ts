@@ -7,6 +7,7 @@ import {
   filtroAtivo,
   lancamentoCorresponde,
   normalizarBusca,
+  selecionavelEmLote,
 } from '../app/lib/filtros'
 
 const MES_HOJE = '2026-12'
@@ -104,5 +105,16 @@ describe('faturas do mês', () => {
 
   it('somem quando há categoria escolhida', () => {
     expect(faturaCorresponde(aberta, filtro({ categoria: 1 }))).toBe(false)
+  })
+})
+
+describe('seleção em lote', () => {
+  it('só o que ainda falta pagar ou receber, fora do cartão', () => {
+    expect(selecionavelEmLote(l({ status_pagamento: 'pendente' }))).toBe(true)
+    expect(selecionavelEmLote(l({ status_pagamento: null, mes_referencia: '2026-10' }))).toBe(true) // antiga sem status
+    expect(selecionavelEmLote(l({ status_pagamento: 'pago' }))).toBe(false)
+    expect(selecionavelEmLote(l({ tipo: 'receita', status_pagamento: 'pendente' }))).toBe(true)
+    expect(selecionavelEmLote(l({ tipo: 'receita', status_pagamento: null }))).toBe(false) // já conta como recebida
+    expect(selecionavelEmLote(l({ fatura_id: 'f1' }))).toBe(false)
   })
 })

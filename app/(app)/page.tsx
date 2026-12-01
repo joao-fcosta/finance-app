@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { type ReactNode, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { buscarPainel, type Painel } from '@/app/actions';
+import { buscarPainel, desfazerPagosEmLote, marcarPagosEmLote, type Painel } from '@/app/actions';
 import { useApp } from '@/app/components/AppShell';
 import BadgeSituacao from '@/app/components/BadgeSituacao';
 import Icon, { type IconName } from '@/app/components/Icon';
@@ -21,6 +21,7 @@ import {
   faturaCorresponde,
   filtroAtivo,
   lancamentoCorresponde,
+  selecionavelEmLote,
 } from '@/app/lib/filtros';
 import { situacaoParcela } from '@/app/lib/parcelamentos';
 import { CATEGORIAS, nomeCategoria, type TipoTransacao, type Transacao } from '@/app/lib/types';
@@ -130,7 +131,16 @@ const SITUACOES: { id: Exclude<SituacaoFiltro, 'todas'>; rotulo: string }[] = [
   { id: 'quitadas', rotulo: 'Pagas e recebidas' },
 ];
 
-function LinhaTransacao({ transacao, ultima, mesHoje, pagando, onEditar, onExcluir, onPagamento }: {
+interface SelecaoLinha {
+  /** Modo de seleção ligado na lista. */
+  ativa: boolean;
+  /** Esta linha pode ser marcada em lote (pendente, fora do cartão). */
+  selecionavel: boolean;
+  marcada: boolean;
+  onAlternar: () => void;
+}
+
+function LinhaTransacao({ transacao, ultima, mesHoje, pagando, onEditar, onExcluir, onPagamento, selecao }: {
   transacao: Transacao;
   ultima: boolean;
   mesHoje: string;
@@ -138,6 +148,7 @@ function LinhaTransacao({ transacao, ultima, mesHoje, pagando, onEditar, onExclu
   onEditar: () => void;
   onExcluir: () => void;
   onPagamento: () => void;
+  selecao?: SelecaoLinha;
 }) {
   const receita = transacao.tipo === 'receita';
   // Compra no cartão (só aparece na busca): é paga pela fatura.
@@ -162,8 +173,9 @@ function LinhaTransacao({ transacao, ultima, mesHoje, pagando, onEditar, onExclu
     paga && transacao.pago_em ? `${rotuloQuitada} em ${formatarDataPagamento(transacao.pago_em)}` : null,
   ].filter(Boolean).join(' · ');
 
-  return (
-    <div className={`flex items-center gap-3 px-4 py-3.5 ${!ultima ? 'border-b border-slate-100 dark:border-slate-800' : ''} ${paga && !receita ? 'opacity-70' : ''}`}>
+  const borda = !ultima ? 'border-b border-slate-100 dark:border-slate-800' : '';
+  const conteudo = (
+    <>
       <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl ${receita ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-400' : COR_ORIGEM[noCartao ? 'fatura' : ehRecorrente ? 'recorrente' : ehParcela ? 'parcela' : 'avulsa']}`}>
         <Icon name={noCartao ? 'credit-card' : ehParcela ? 'layers' : ehRecorrente ? 'repeat' : receita ? 'arrow-down-left' : 'arrow-up-right'} size={18} />
       </div>
@@ -179,10 +191,51 @@ function LinhaTransacao({ transacao, ultima, mesHoje, pagando, onEditar, onExclu
           <span className="truncate">{detalhes}</span>
         </p>
       </div>
+    </>
+  );
+  const valor = (
+    <p className={`text-sm font-bold tabular-nums ${receita ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}`}>
+      {receita ? '+' : '−'}{formatarCentavos(valorCentavos(transacao))}
+    </p>
+  );
+
+  // Modo de seleção: a linha inteira vira a caixa de marcar.
+  if (selecao?.ativa) {
+    if (!selecao.selecionavel) {
+      return (
+        <div className={`flex items-center gap-3 px-4 py-3.5 opacity-45 ${borda}`} aria-disabled="true">
+          {conteudo}
+          <div className="flex shrink-0 flex-col items-end gap-1.5">{valor}</div>
+        </div>
+      );
+    }
+    return (
+      <button
+        type="button"
+        role="checkbox"
+        aria-checked={selecao.marcada}
+        onClick={selecao.onAlternar}
+        className={`flex w-full items-center gap-3 px-4 py-3.5 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-emerald-500 ${borda} ${selecao.marcada ? 'bg-emerald-50/70 dark:bg-emerald-950/30' : 'hover:bg-slate-50 dark:hover:bg-slate-800/50'}`}
+      >
+        {conteudo}
+        <div className="flex shrink-0 items-center gap-3">
+          {valor}
+          <span
+            className={`flex h-6 w-6 items-center justify-center rounded-lg border-2 transition ${selecao.marcada ? 'border-emerald-600 bg-emerald-600 text-white' : 'border-slate-300 dark:border-slate-600'}`}
+            aria-hidden="true"
+          >
+            {selecao.marcada && <Icon name="check" size={14} />}
+          </span>
+        </div>
+      </button>
+    );
+  }
+
+  return (
+    <div className={`flex items-center gap-3 px-4 py-3.5 ${borda} ${paga && !receita ? 'opacity-70' : ''}`}>
+      {conteudo}
       <div className="flex shrink-0 flex-col items-end gap-1.5">
-        <p className={`text-sm font-bold tabular-nums ${receita ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}`}>
-          {receita ? '+' : '−'}{formatarCentavos(valorCentavos(transacao))}
-        </p>
+        {valor}
         <div className="flex items-center gap-0.5">
           {!noCartao && (
           <button
@@ -277,6 +330,10 @@ export default function Dashboard() {
   const abasRef = useRef<Record<Aba, HTMLButtonElement | null>>({ resumo: null, lancamentos: null });
   // Filtros da aba Lançamentos (mantidos ao trocar de mês).
   const [filtro, setFiltro] = useState<FiltroLancamentos>(FILTRO_VAZIO);
+  // Seleção para marcar várias de uma vez.
+  const [selecionando, setSelecionando] = useState(false);
+  const [selecionados, setSelecionados] = useState<ReadonlySet<string>>(() => new Set());
+  const [marcandoLote, setMarcandoLote] = useState(false);
   const seletorMesRef = useRef<HTMLInputElement>(null);
 
   const recarregar = useCallback(() => setVersao((v) => v + 1), []);
@@ -332,6 +389,59 @@ export default function Dashboard() {
   const totalResultados = listaDespesas.length + listaReceitas.length + faturasVisiveis.length;
   const comprasNoCartao = transacoes.filter((t) => t.fatura_id).length;
   const alterarFiltro = (parcial: Partial<FiltroLancamentos>) => setFiltro((atual) => ({ ...atual, ...parcial }));
+
+  // Só contam os selecionados que continuam visíveis (mês e filtros atuais).
+  const selecionaveis = [...listaDespesas, ...listaReceitas].filter(selecionavelEmLote);
+  const marcados = selecionaveis.filter((t) => selecionados.has(t.id));
+  const todasMarcadas = selecionaveis.length > 0 && marcados.length === selecionaveis.length;
+
+  const alternarSelecao = (id: string) =>
+    setSelecionados((atual) => {
+      const novo = new Set(atual);
+      if (novo.has(id)) novo.delete(id);
+      else novo.add(id);
+      return novo;
+    });
+
+  const sairDaSelecao = () => {
+    setSelecionando(false);
+    setSelecionados(new Set());
+  };
+
+  const marcarSelecionados = async () => {
+    if (marcados.length === 0 || marcandoLote) return;
+    setMarcandoLote(true);
+    try {
+      const resultado = await marcarPagosEmLote(marcados.map((t) => t.id));
+      if (!resultado.ok) {
+        mostrar(resultado.erro, 'erro');
+        return;
+      }
+      const alteracao = resultado.dados;
+      mostrar(
+        resultado.mensagem,
+        'sucesso',
+        alteracao
+          ? {
+              rotulo: 'Desfazer',
+              onClick: () => {
+                void desfazerPagosEmLote(alteracao)
+                  .then((r) => mostrar(r.ok ? r.mensagem : r.erro, r.ok ? 'sucesso' : 'erro'))
+                  .catch(() => mostrar('Não foi possível desfazer.', 'erro'))
+                  .finally(notificarAlteracao);
+              },
+            }
+          : undefined
+      );
+      sairDaSelecao();
+      notificarAlteracao();
+    } catch (error) {
+      console.error(error);
+      mostrar('Não foi possível atualizar os lançamentos.', 'erro');
+    } finally {
+      setMarcandoLote(false);
+    }
+  };
   const percentual = (valor: number) => (resumo && resumo.receitasCentavos > 0 ? (valor / resumo.receitasCentavos) * 100 : 0);
   const maiorFuturo = Math.max(1, ...(painel?.futuros ?? []).map((m) => m.totalCentavos));
 
@@ -365,13 +475,19 @@ export default function Dashboard() {
         onEditar={() => abrirEdicao(transacao.tipo, transacao)}
         onExcluir={() => operacoes.solicitarExclusao(transacao, { totalParcelas: totalDoNome(transacao.nome) })}
         onPagamento={() => operacoes.alternarPagamento(transacao)}
+        selecao={{
+          ativa: selecionando,
+          selecionavel: selecionavelEmLote(transacao),
+          marcada: selecionados.has(transacao.id),
+          onAlternar: () => alternarSelecao(transacao.id),
+        }}
       />
     ));
   };
 
   return (
     <main>
-      <div className="mx-auto w-full max-w-lg px-4 pb-8 pt-5 sm:px-5">
+      <div className={`mx-auto w-full max-w-lg px-4 pt-5 sm:px-5 ${selecionando ? 'pb-28' : 'pb-8'}`}>
         <header className="mb-4 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <span className="flex h-9 w-9 items-center justify-center rounded-2xl bg-emerald-600 text-white shadow-sm">
@@ -661,16 +777,49 @@ export default function Dashboard() {
                 </Chip>
               ))}
             </div>
-            {comFiltro && (
-              <p className="flex items-center justify-between px-1 text-xs text-slate-500 dark:text-slate-400" role="status">
-                <span>
-                  {carregandoMes ? 'Buscando...' : `${totalResultados} ${totalResultados === 1 ? 'resultado' : 'resultados'} em ${formatarMes(mesAtual)}`}
-                </span>
-                <button type="button" onClick={() => setFiltro(FILTRO_VAZIO)} className="font-bold text-emerald-700 hover:underline dark:text-emerald-400">
-                  Limpar filtros
-                </button>
-              </p>
-            )}
+            <div className="flex min-h-6 items-center justify-between gap-3 px-1 text-xs text-slate-500 dark:text-slate-400">
+              <span role="status">
+                {selecionando
+                  ? 'Toque nos pendentes para selecionar'
+                  : comFiltro
+                    ? carregandoMes ? 'Buscando...' : `${totalResultados} ${totalResultados === 1 ? 'resultado' : 'resultados'} em ${formatarMes(mesAtual)}`
+                    : ''}
+              </span>
+              <span className="flex shrink-0 items-center gap-3 font-bold">
+                {selecionando ? (
+                  <>
+                    {selecionaveis.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setSelecionados(todasMarcadas ? new Set() : new Set(selecionaveis.map((t) => t.id)))}
+                        className="text-emerald-700 hover:underline dark:text-emerald-400"
+                      >
+                        {todasMarcadas ? 'Nenhuma' : `Todas pendentes (${selecionaveis.length})`}
+                      </button>
+                    )}
+                    <button type="button" onClick={sairDaSelecao} className="text-slate-600 hover:underline dark:text-slate-300">
+                      Cancelar
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    {comFiltro && (
+                      <button type="button" onClick={() => setFiltro(FILTRO_VAZIO)} className="text-emerald-700 hover:underline dark:text-emerald-400">
+                        Limpar filtros
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setSelecionando(true)}
+                      disabled={carregandoMes}
+                      className="text-emerald-700 hover:underline disabled:opacity-50 dark:text-emerald-400"
+                    >
+                      Selecionar
+                    </button>
+                  </>
+                )}
+              </span>
+            </div>
           </div>
 
           {/* Faturas do mês */}
@@ -734,6 +883,25 @@ export default function Dashboard() {
           )}
         </div>
       </div>
+
+      {selecionando && aba === 'lancamentos' && (
+        <div className="fixed inset-x-0 bottom-[calc(max(env(safe-area-inset-bottom),8px)+96px)] z-50 px-4">
+          <div className="mx-auto flex max-w-lg items-center gap-3 rounded-2xl bg-slate-900 p-2 pl-4 text-white shadow-xl dark:bg-slate-800">
+            <span className="flex-1 text-sm font-semibold" aria-live="polite">
+              {marcados.length} {marcados.length === 1 ? 'selecionada' : 'selecionadas'}
+            </span>
+            <button
+              type="button"
+              onClick={() => void marcarSelecionados()}
+              disabled={marcados.length === 0 || marcandoLote}
+              className="flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2.5 text-sm font-bold transition hover:bg-emerald-700 disabled:opacity-40"
+            >
+              <Icon name="check" size={16} />
+              {marcandoLote ? 'Salvando...' : marcados.some((t) => t.tipo === 'receita') && marcados.every((t) => t.tipo === 'receita') ? 'Marcar como recebidas' : 'Marcar como pagas'}
+            </button>
+          </div>
+        </div>
+      )}
 
       {operacoes.dialogo}
     </main>

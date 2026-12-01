@@ -52,7 +52,7 @@ As ocorrências são geradas no servidor, sem duplicar, inclusive dos meses em q
 - **Exclusão:** de uma parcela, das parcelas futuras ou do parcelamento inteiro, sempre com confirmação.
 
 **Controle de pagamento:**
-Toda despesa pode ser marcada como paga e toda receita como recebida, com a data registrada. Se o valor foi diferente do previsto (ex.: conta de luz), basta tocar em "Valor diferente?" no aviso ou no ✓ de novo para informar o valor real ou desfazer. Tocou no ✓ sem querer? O aviso tem "Desfazer" (o mesmo vale para o pagamento de fatura). Despesas avulsas podem ter data de vencimento, que as coloca em Próximos vencimentos. Despesas anteriores a esse controle aparecem como "sem status": o sistema não presume que foram pagas.
+Toda despesa pode ser marcada como paga e toda receita como recebida, com a data registrada. Se o valor foi diferente do previsto (ex.: conta de luz), basta tocar em "Valor diferente?" no aviso ou no ✓ de novo para informar o valor real ou desfazer. Tocou no ✓ sem querer? O aviso tem "Desfazer" (o mesmo vale para o pagamento de fatura). Para marcar várias de uma vez, use "Selecionar" em Lançamentos: dá para escolher uma a uma ou "Todas pendentes" (respeitando a busca e os filtros), e o aviso também permite desfazer. Despesas avulsas podem ter data de vencimento, que as coloca em Próximos vencimentos. Despesas anteriores a esse controle aparecem como "sem status": o sistema não presume que foram pagas.
 
 **Categorias financeiras:**
 Necessidades (50%), Estilo de Vida (30%) e Projetos e Poupança (20%).

@@ -93,3 +93,13 @@ export function faturaCorresponde(fatura: FaturaFiltravel, f: FiltroLancamentos)
   const busca = normalizarBusca(f.texto)
   return !busca || normalizarBusca(`fatura ${fatura.cartao_nome}`).includes(busca)
 }
+
+/**
+ * Pode ser marcado como pago/recebido em lote: despesa pendente ou sem
+ * status, ou receita a receber. Compras no cartão ficam de fora (pagas
+ * pela fatura); o que já está quitado também.
+ */
+export function selecionavelEmLote(t: Pick<LancamentoFiltravel, 'tipo' | 'status_pagamento' | 'fatura_id'>): boolean {
+  if (t.fatura_id) return false
+  return t.status_pagamento === 'pendente' || (t.status_pagamento === null && t.tipo === 'despesa')
+}
