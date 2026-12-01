@@ -23,6 +23,7 @@ O sistema usa autenticação via Google e armazena os dados no **Supabase**, com
 O botão **+** da barra inferior abre Nova despesa, Nova receita, Compra no cartão ou Nova recorrência. O formulário só mostra o que faz sentido para cada caso: com crédito, pede o cartão e a data da compra; numa compra parcelada, a quantidade de parcelas; numa conta recorrente, a frequência.
 
 **Painel financeiro:**
+- *Primeiros passos* para quem está começando: cadastrar a renda, as contas fixas, o cartão (ou "Não uso cartão"), organizar as categorias e lançar um gasto. As etapas se marcam sozinhas pelos dados; o roteiro some quando tudo está feito ou ao tocar em "Ocultar".
 - Duas abas: *Resumo* (indicadores, vencimentos, compromissos e categorias) e *Lançamentos* (faturas, despesas e receitas do mês, com o número de pendências). O app lembra a última aba usada.
 - Busca e filtros em Lançamentos: por nome ou categoria (sem diferenciar acentos), pendentes ou pagas/recebidas e por categoria. A busca encontra também as compras no cartão, que normalmente ficam dentro das faturas. Com texto digitado, dá para trocar para *Todos os meses*: os resultados vêm agrupados por mês (os 50 mais recentes) e tocar em um abre o mês já filtrado.
 - *Disponível agora:* o que já foi recebido no mês menos o que já foi pago, com o total ainda a receber logo abaixo.

@@ -101,7 +101,8 @@ function ConteudoCartoes() {
   const [erro, setErro] = useState<string | null>(null)
   const [versao, setVersao] = useState(0)
   const [abaFaturas, setAbaFaturas] = useState<'proximas' | 'anteriores'>('proximas')
-  const [editando, setEditando] = useState<CartaoComResumo | null | 'novo'>(null)
+  // ?novo=1 (vindo dos primeiros passos) abre o cadastro direto.
+  const [editando, setEditando] = useState<CartaoComResumo | null | 'novo'>(() => (params.get('novo') === '1' ? 'novo' : null))
   const [menuCartao, setMenuCartao] = useState<CartaoComResumo | null>(null)
   const [confirmacao, setConfirmacao] = useState<{ titulo: string; texto: string; botao: string; acao: () => Promise<Resultado>; aoConcluir?: () => void } | null>(null)
   const [processando, setProcessando] = useState(false)

@@ -15,6 +15,7 @@ import { useApp } from '@/app/components/AppShell';
 import BadgeSituacao from '@/app/components/BadgeSituacao';
 import Icon, { type IconName } from '@/app/components/Icon';
 import MenuPerfil from '@/app/components/MenuPerfil';
+import PrimeirosPassos from '@/app/components/PrimeirosPassos';
 import { formatarDataPagamento, useOperacoesTransacao } from '@/app/components/useOperacoesTransacao';
 import { ROTULO_STATUS_FATURA } from '@/app/lib/cartoes';
 import { compararDatas, descreverPrazo, formatarDataCurta } from '@/app/lib/datas';
@@ -720,6 +721,8 @@ export default function Dashboard() {
             </div>
           </div>
         </section>
+
+        <PrimeirosPassos />
 
         {/* Abas */}
         <div className="sticky top-0 z-30 -mx-4 mb-4 bg-slate-50/95 px-4 py-2 backdrop-blur-xl dark:bg-slate-950/95 sm:-mx-5 sm:px-5 lg:hidden">

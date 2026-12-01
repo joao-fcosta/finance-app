@@ -12,6 +12,8 @@ import {
 } from '@/app/actions'
 import { useApp } from '@/app/components/AppShell'
 import Icon from '@/app/components/Icon'
+import { PREF_CATEGORIAS_VISTAS } from '@/app/components/PrimeirosPassos'
+import { definirPreferencia } from '@/app/lib/preferencias'
 import type { CategoriaComUso } from '@/app/lib/types'
 
 function descreverUso(c: CategoriaComUso) {
@@ -197,6 +199,9 @@ export default function PaginaCategorias() {
   const [nova, setNova] = useState('')
   const [processando, setProcessando] = useState(false)
   const [excluindo, setExcluindo] = useState<CategoriaComUso | null>(null)
+
+  // Etapa "Organize suas categorias" dos primeiros passos.
+  useEffect(() => definirPreferencia(PREF_CATEGORIAS_VISTAS, '1'), [])
 
   useEffect(() => {
     let cancelado = false
