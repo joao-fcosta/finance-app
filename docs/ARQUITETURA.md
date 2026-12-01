@@ -20,6 +20,7 @@ Supabase PostgreSQL
 ```
 
 - **Server Actions** concentram as operações financeiras e as validações. As mutações retornam `{ ok, mensagem | erro }` em vez de lançar exceção, porque em produção o Next.js oculta a mensagem dos erros lançados.
+- **Triggers (FASE 10)** garantem as regras financeiras mesmo para quem grava direto nas tabelas pela API (o `authenticated` precisa de escrita porque as RPCs são `SECURITY INVOKER`): totais do parcelamento recalculados, parcela paga com valor e mês fixos, compra no mês da fatura, pagamentos até o saldo, fatura sem mudar de cartão/mês e datas do cartão aplicadas às faturas abertas.
 - **RPCs (funções PostgreSQL)** executam as operações que alteram várias linhas, cada uma em uma única transação. Todas são `SECURITY INVOKER`, então o RLS continua valendo, e todas filtram explicitamente por `usuario_id = auth.uid()`.
 - **Funções puras em `app/lib/`** espelham as regras do banco (datas, ciclo de fatura, resumos) para prévias e indicadores. Testes garantem que o espelho em TypeScript e o SQL chegam ao mesmo resultado.
 
@@ -128,6 +129,7 @@ Ficam em `supabase/migrations/` e devem ser aplicadas em ordem:
 | `20261201210000_fase7_carregar_painel.sql` | `carregar_painel`: gera as ocorrências e devolve transações do mês, faturas e pendentes em uma única chamada |
 | `20261202090000_fase8_buscar_lancamentos.sql` | `buscar_lancamentos`: busca pelo nome em todos os meses, sem diferenciar acentos |
 | `20261202120000_fase9_categorias_do_usuario.sql` | Categorias por usuário (fim da regra 50/30/20): cópia das globais para quem tinha dados, FKs compostas, RLS, `criar_categorias_padrao`, `categorias_com_uso`, `excluir_categoria` |
+| `20261202150000_fase10_regras_financeiras.sql` | Triggers que garantem as regras financeiras em qualquer caminho de escrita: totais do parcelamento, parcela paga imutável, compra no mês da fatura, pagamento até o saldo, fatura imutável, datas do cartão nas faturas abertas |
 
 Todas as migrations:
 - verificam os pré-requisitos e abortam sem alterar nada se algo divergir;

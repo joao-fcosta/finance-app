@@ -123,8 +123,12 @@ describe('FASE 4 — restrições de dados', () => {
       `select criar_parcelamento('Notebook', 'despesa', 1, '2026-12', array[100, 100]::numeric[]) as id`)
 
     expect(await b.erro(() => b.qComo(A, `update parcelamentos set nome = '' where id = $1`, [id]))).toMatch(/parcelamentos_nome_check/)
-    expect(await b.erro(() => b.qComo(A, `update parcelamentos set total_parcelas = 0 where id = $1`, [id]))).toMatch(/parcelamentos_total_parcelas_check/)
-    expect(await b.erro(() => b.qComo(A, `update parcelamentos set valor_total = -1 where id = $1`, [id]))).toMatch(/parcelamentos_valor_total_check/)
+    // Em UPDATE, desde a FASE 10 os totais são recalculados das parcelas
+    // (ver fase10.test.ts); as restrições continuam valendo na inserção.
+    expect(await b.erro(() => b.qComo(A,
+      `insert into parcelamentos (nome, total_parcelas, valor_total, valor_contratado) values ('x', 0, 10, 10)`))).toMatch(/parcelamentos_total_parcelas_check/)
+    expect(await b.erro(() => b.qComo(A,
+      `insert into parcelamentos (nome, total_parcelas, valor_total, valor_contratado) values ('x', 1, -1, 10)`))).toMatch(/parcelamentos_valor_total_check/)
   })
 
   it('status_pagamento NULL de registros antigos continua permitido', async () => {

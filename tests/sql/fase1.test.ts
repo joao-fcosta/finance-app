@@ -43,7 +43,9 @@ describe('FASE 1 — migration sobre dados legados', () => {
       `select valor_contratado, valor_total from parcelamentos where id = $1`, [PB]
     )
     expect(Number(p.valor_contratado)).toBe(548.46)
-    expect(Number(p.valor_total)).toBe(548.46)
+    // A FASE 10 corrige o valor_total para a soma atual das parcelas
+    // (274,23 + 271,05); o valor contratado original continua 548,46.
+    expect(Number(p.valor_total)).toBe(545.28)
   })
 
   it('substitui a FK simples pela composta, sem ambiguidade', async () => {
