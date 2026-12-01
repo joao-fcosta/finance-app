@@ -4,7 +4,7 @@ export type IconName =
   | 'chevron-right' | 'receipt' | 'pencil' | 'trash' | 'plus'
   | 'layers' | 'check' | 'x' | 'undo' | 'alert' | 'arrow-left'
   | 'calendar' | 'clock' | 'repeat' | 'pause' | 'play' | 'stop'
-  | 'more' | 'credit-card' | 'log-out'
+  | 'more' | 'credit-card' | 'log-out' | 'search'
 
 export default function Icon({ name, size = 20 }: { name: IconName; size?: number }) {
   const common = {
@@ -22,6 +22,8 @@ export default function Icon({ name, size = 20 }: { name: IconName; size?: numbe
   switch (name) {
     case 'wallet':
       return <svg {...common}><rect x="3" y="5" width="18" height="15" rx="3" /><path d="M3 9h18" /><path d="M16 14h2" /></svg>
+    case 'search':
+      return <svg {...common}><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
     case 'log-out':
       return <svg {...common}><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" /><path d="m16 17 5-5-5-5" /><path d="M21 12H9" /></svg>
     case 'user':

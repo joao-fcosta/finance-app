@@ -24,6 +24,7 @@ O botão **+** da barra inferior abre Nova despesa, Nova receita, Compra no cart
 
 **Painel financeiro:**
 - Duas abas: *Resumo* (indicadores, vencimentos, compromissos e categorias) e *Lançamentos* (faturas, despesas e receitas do mês, com o número de pendências). O app lembra a última aba usada.
+- Busca e filtros em Lançamentos: por nome ou categoria (sem diferenciar acentos), pendentes ou pagas/recebidas e por categoria. A busca encontra também as compras no cartão, que normalmente ficam dentro das faturas.
 - *Disponível agora:* o que já foi recebido no mês menos o que já foi pago, com o total ainda a receber logo abaixo.
 - *Saldo previsto:* receitas menos despesas.
 - Receitas, despesas, contas a pagar e faturas em aberto.

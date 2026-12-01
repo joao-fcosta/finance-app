@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { type ReactNode, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { buscarPainel, type Painel } from '@/app/actions';
 import { useApp } from '@/app/components/AppShell';
 import BadgeSituacao from '@/app/components/BadgeSituacao';
@@ -13,6 +13,15 @@ import { compararDatas, descreverPrazo, formatarDataCurta } from '@/app/lib/data
 import { adicionarMeses, formatarMes, formatarMesCurto, mesCorrente, normalizarMes } from '@/app/lib/meses';
 import { centavosParaReais, formatarCentavos, reaisParaCentavos } from '@/app/lib/money';
 import type { Compromisso, OrigemCompromisso } from '@/app/lib/painel';
+import {
+  FILTRO_VAZIO,
+  type CategoriaFiltro,
+  type FiltroLancamentos,
+  type SituacaoFiltro,
+  faturaCorresponde,
+  filtroAtivo,
+  lancamentoCorresponde,
+} from '@/app/lib/filtros';
 import { situacaoParcela } from '@/app/lib/parcelamentos';
 import { CATEGORIAS, nomeCategoria, type TipoTransacao, type Transacao } from '@/app/lib/types';
 
@@ -99,6 +108,28 @@ function CategoryProgress({ title, valueCentavos, percentage, color }: { title: 
   );
 }
 
+function Chip({ ativo, onClick, children }: { ativo: boolean; onClick: () => void; children: ReactNode }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={ativo}
+      className={`shrink-0 rounded-full border px-3 py-1.5 text-xs font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${
+        ativo
+          ? 'border-emerald-600 bg-emerald-600 text-white'
+          : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300'
+      }`}
+    >
+      {children}
+    </button>
+  );
+}
+
+const SITUACOES: { id: Exclude<SituacaoFiltro, 'todas'>; rotulo: string }[] = [
+  { id: 'pendentes', rotulo: 'Pendentes' },
+  { id: 'quitadas', rotulo: 'Pagas e recebidas' },
+];
+
 function LinhaTransacao({ transacao, ultima, mesHoje, pagando, onEditar, onExcluir, onPagamento }: {
   transacao: Transacao;
   ultima: boolean;
@@ -109,6 +140,8 @@ function LinhaTransacao({ transacao, ultima, mesHoje, pagando, onEditar, onExclu
   onPagamento: () => void;
 }) {
   const receita = transacao.tipo === 'receita';
+  // Compra no cartão (só aparece na busca): é paga pela fatura.
+  const noCartao = !!transacao.fatura_id;
   const ehParcela = !!transacao.parcelamento_id;
   const ehRecorrente = !!transacao.recorrencia_id;
   const paga = transacao.status_pagamento === 'pago';
@@ -116,12 +149,13 @@ function LinhaTransacao({ transacao, ultima, mesHoje, pagando, onEditar, onExclu
   const quitada = paga || (receita && transacao.status_pagamento === null);
   const aReceber = receita && !quitada;
   // Parcelas e recorrentes mostram sempre a situação; avulsas, só quando pagas.
-  const situacao = !receita && (ehParcela || ehRecorrente || paga) ? situacaoParcela(transacao, mesHoje) : null;
+  const situacao = !receita && !noCartao && (ehParcela || ehRecorrente || paga) ? situacaoParcela(transacao, mesHoje) : null;
   const valorDiferente = transacao.valor_real !== null && Number(transacao.valor_real) !== Number(transacao.valor_estimado);
   const rotuloQuitada = receita ? 'recebida' : 'paga';
 
   const detalhes = [
     receita ? null : nomeCategoria(transacao.categoria_id) || 'Despesa',
+    noCartao ? 'No cartão' : null,
     ehRecorrente ? 'Recorrente' : ehParcela ? 'Parcela' : null,
     transacao.data_vencimento ? `vence ${formatarDataCurta(transacao.data_vencimento)}` : null,
     valorDiferente ? `previsto ${formatarCentavos(reaisParaCentavos(Number(transacao.valor_estimado)))}` : null,
@@ -130,8 +164,8 @@ function LinhaTransacao({ transacao, ultima, mesHoje, pagando, onEditar, onExclu
 
   return (
     <div className={`flex items-center gap-3 px-4 py-3.5 ${!ultima ? 'border-b border-slate-100 dark:border-slate-800' : ''} ${paga && !receita ? 'opacity-70' : ''}`}>
-      <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl ${receita ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-400' : COR_ORIGEM[ehRecorrente ? 'recorrente' : ehParcela ? 'parcela' : 'avulsa']}`}>
-        <Icon name={ehParcela ? 'layers' : ehRecorrente ? 'repeat' : receita ? 'arrow-down-left' : 'arrow-up-right'} size={18} />
+      <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl ${receita ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-400' : COR_ORIGEM[noCartao ? 'fatura' : ehRecorrente ? 'recorrente' : ehParcela ? 'parcela' : 'avulsa']}`}>
+        <Icon name={noCartao ? 'credit-card' : ehParcela ? 'layers' : ehRecorrente ? 'repeat' : receita ? 'arrow-down-left' : 'arrow-up-right'} size={18} />
       </div>
       <div className="min-w-0 flex-1">
         <p className={`truncate text-sm font-semibold ${paga && !receita ? 'line-through decoration-slate-400' : ''}`}>{transacao.nome}</p>
@@ -150,6 +184,7 @@ function LinhaTransacao({ transacao, ultima, mesHoje, pagando, onEditar, onExclu
           {receita ? '+' : '−'}{formatarCentavos(valorCentavos(transacao))}
         </p>
         <div className="flex items-center gap-0.5">
+          {!noCartao && (
           <button
             type="button"
             onClick={onPagamento}
@@ -161,6 +196,7 @@ function LinhaTransacao({ transacao, ultima, mesHoje, pagando, onEditar, onExclu
           >
             <Icon name="check" size={16} />
           </button>
+          )}
           <button type="button" onClick={onEditar} aria-label={`Editar ${transacao.nome}`} title="Editar" className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-400 transition hover:bg-sky-50 hover:text-sky-700 dark:hover:bg-slate-800 dark:hover:text-sky-400">
             <Icon name="pencil" size={15} />
           </button>
@@ -239,6 +275,8 @@ export default function Dashboard() {
   const [versao, setVersao] = useState(0);
   const aba = useSyncExternalStore(assinarAba, lerAba, abaNoServidor);
   const abasRef = useRef<Record<Aba, HTMLButtonElement | null>>({ resumo: null, lancamentos: null });
+  // Filtros da aba Lançamentos (mantidos ao trocar de mês).
+  const [filtro, setFiltro] = useState<FiltroLancamentos>(FILTRO_VAZIO);
   const seletorMesRef = useRef<HTMLInputElement>(null);
 
   const recarregar = useCallback(() => setVersao((v) => v + 1), []);
@@ -286,10 +324,14 @@ export default function Dashboard() {
   const doMes = painel?.mes === mesAtual ? painel : null;
   const transacoes = doMes?.transacoes ?? [];
   const resumo = doMes?.resumo ?? null;
-  const listaReceitas = transacoes.filter((t) => t.tipo === 'receita');
-  // Compras no cartão aparecem agrupadas na fatura (evita duplicidade visual).
-  const listaDespesas = ordenarDespesas(transacoes.filter((t) => t.tipo === 'despesa' && !t.fatura_id));
+  const comFiltro = filtroAtivo(filtro);
+  // Compras no cartão ficam agrupadas na fatura; só aparecem soltas na busca.
+  const listaReceitas = transacoes.filter((t) => t.tipo === 'receita' && lancamentoCorresponde(t, filtro, mesHoje));
+  const listaDespesas = ordenarDespesas(transacoes.filter((t) => t.tipo === 'despesa' && lancamentoCorresponde(t, filtro, mesHoje)));
+  const faturasVisiveis = (doMes?.faturasDoMes ?? []).filter((f) => faturaCorresponde(f, filtro));
+  const totalResultados = listaDespesas.length + listaReceitas.length + faturasVisiveis.length;
   const comprasNoCartao = transacoes.filter((t) => t.fatura_id).length;
+  const alterarFiltro = (parcial: Partial<FiltroLancamentos>) => setFiltro((atual) => ({ ...atual, ...parcial }));
   const percentual = (valor: number) => (resumo && resumo.receitasCentavos > 0 ? (valor / resumo.receitasCentavos) * 100 : 0);
   const maiorFuturo = Math.max(1, ...(painel?.futuros ?? []).map((m) => m.totalCentavos));
 
@@ -300,6 +342,9 @@ export default function Dashboard() {
 
   const renderLista = (lista: Transacao[], tipo: TipoTransacao) => {
     if (carregandoMes) return <div className="px-5 py-6 text-center text-sm text-slate-500" role="status">Carregando...</div>;
+    if (lista.length === 0 && comFiltro) {
+      return <p className="px-5 py-6 text-center text-sm text-slate-500 dark:text-slate-400">Nenhuma {tipo} encontrada com esses filtros.</p>;
+    }
     if (lista.length === 0) {
       return (
         <div className="px-5 py-7 text-center">
@@ -572,12 +617,68 @@ export default function Dashboard() {
         </div>
 
         <div role="tabpanel" id="painel-lancamentos" aria-labelledby="aba-lancamentos" hidden={aba !== 'lancamentos'}>
+          {/* Busca e filtros */}
+          <div className="mb-5 space-y-2.5" role="search">
+            <div className="relative">
+              <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400">
+                <Icon name="search" size={18} />
+              </span>
+              <input
+                type="search"
+                value={filtro.texto}
+                onChange={(e) => alterarFiltro({ texto: e.target.value })}
+                placeholder="Buscar por nome ou categoria"
+                aria-label="Buscar lançamentos do mês"
+                enterKeyHint="search"
+                autoComplete="off"
+                className="w-full rounded-2xl border border-slate-200 bg-white py-2.5 pl-10 pr-10 text-sm outline-none transition placeholder:text-slate-400 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/30 dark:border-slate-800 dark:bg-slate-900 [&::-webkit-search-cancel-button]:hidden"
+              />
+              {filtro.texto && (
+                <button
+                  type="button"
+                  onClick={() => alterarFiltro({ texto: '' })}
+                  aria-label="Limpar busca"
+                  className="absolute right-2 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-slate-800"
+                >
+                  <Icon name="x" size={16} />
+                </button>
+              )}
+            </div>
+            <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:-mx-5 sm:px-5" aria-label="Filtros">
+              {SITUACOES.map(({ id, rotulo }) => (
+                <Chip key={id} ativo={filtro.situacao === id} onClick={() => alterarFiltro({ situacao: filtro.situacao === id ? 'todas' : id })}>
+                  {rotulo}
+                </Chip>
+              ))}
+              <span className="w-px shrink-0 bg-slate-200 dark:bg-slate-800" aria-hidden="true" />
+              {CATEGORIAS.map((c) => (
+                <Chip
+                  key={c.id}
+                  ativo={filtro.categoria === c.id}
+                  onClick={() => alterarFiltro({ categoria: (filtro.categoria === c.id ? 0 : c.id) as CategoriaFiltro })}
+                >
+                  {c.nome}
+                </Chip>
+              ))}
+            </div>
+            {comFiltro && (
+              <p className="flex items-center justify-between px-1 text-xs text-slate-500 dark:text-slate-400" role="status">
+                <span>
+                  {carregandoMes ? 'Buscando...' : `${totalResultados} ${totalResultados === 1 ? 'resultado' : 'resultados'} em ${formatarMes(mesAtual)}`}
+                </span>
+                <button type="button" onClick={() => setFiltro(FILTRO_VAZIO)} className="font-bold text-emerald-700 hover:underline dark:text-emerald-400">
+                  Limpar filtros
+                </button>
+              </p>
+            )}
+          </div>
+
           {/* Faturas do mês */}
-          {doMes && doMes.faturasDoMes.length > 0 && (
+          {doMes && faturasVisiveis.length > 0 && (
             <section className="mb-5" aria-labelledby="titulo-faturas">
               <h2 id="titulo-faturas" className="mb-3 text-base font-bold">Faturas que vencem neste mês</h2>
               <ul className="divide-y divide-slate-100 overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-sm dark:divide-slate-800 dark:border-slate-800 dark:bg-slate-900">
-                {doMes.faturasDoMes.map((f) => {
+                {faturasVisiveis.map((f) => {
                   const falta = Math.max(0, f.totalCentavos - f.pagoCentavos);
                   const vencida = falta > 0 && compararDatas(f.data_vencimento, doMes.hoje) < 0;
                   return (
@@ -612,14 +713,15 @@ export default function Dashboard() {
             <div className="overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
               {renderLista(listaDespesas, 'despesa')}
             </div>
-            {comprasNoCartao > 0 && (
+            {comprasNoCartao > 0 && !comFiltro && (
               <p className="mt-2 px-1 text-xs text-slate-500 dark:text-slate-400">
                 {comprasNoCartao === 1 ? 'A compra no cartão deste mês está' : `As ${comprasNoCartao} compras no cartão deste mês estão`} nas faturas acima.
               </p>
             )}
           </section>
 
-          {/* Receitas */}
+          {/* Receitas (somem quando o filtro é por categoria de despesa) */}
+          {filtro.categoria === 0 && (
           <section className="mb-6" aria-labelledby="titulo-receitas">
             <div className="mb-3 flex items-center justify-between">
               <h2 id="titulo-receitas" className="text-base font-bold">Receitas do mês</h2>
@@ -629,6 +731,7 @@ export default function Dashboard() {
               {renderLista(listaReceitas, 'receita')}
             </div>
           </section>
+          )}
         </div>
       </div>
 
