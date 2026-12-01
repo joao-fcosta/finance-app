@@ -168,7 +168,7 @@ export default function PaginaRecorrencias() {
 
   return (
     <main>
-      <div className="mx-auto w-full max-w-lg px-4 pb-8 pt-5 sm:px-5">
+      <div className="mx-auto w-full max-w-lg px-4 pb-8 pt-5 sm:px-5 md:max-w-3xl lg:max-w-5xl lg:px-8 lg:pt-8">
         <header className="mb-6 flex items-start justify-between gap-3">
           <div>
             <h1 className="text-xl font-extrabold tracking-tight">Recorrentes</h1>
@@ -214,7 +214,12 @@ export default function PaginaRecorrencias() {
           ))}
         </div>
 
-        <div id="painel-recorrencias" role="tabpanel" aria-labelledby={`aba-rec-${aba}`} className="space-y-3">
+        <div
+          id="painel-recorrencias"
+          role="tabpanel"
+          aria-labelledby={`aba-rec-${aba}`}
+          className={!loading && !erro && lista.length > 0 ? 'grid gap-3 md:grid-cols-2' : 'space-y-3'}
+        >
           {loading ? (
             <p role="status" className="py-10 text-center text-sm text-slate-500">Carregando recorrências...</p>
           ) : erro ? (

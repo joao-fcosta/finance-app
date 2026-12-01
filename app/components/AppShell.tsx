@@ -76,6 +76,11 @@ const NAVEGACAO: ItemNavegacao[] = [
   { href: '/cartoes', rotulo: 'Cartões', icone: 'credit-card' },
 ]
 
+/** No menu lateral (desktop) cabe também Categorias. */
+const NAVEGACAO_LATERAL: ItemNavegacao[] = [...NAVEGACAO, { href: '/categorias', rotulo: 'Categorias', icone: 'tag' }]
+
+const estaAtivo = (caminho: string, href: string) => (href === '/' ? caminho === '/' : caminho.startsWith(href))
+
 const OPCOES_RAPIDAS: { rotulo: string; detalhe: string; icone: IconName; opcoes: OpcoesLancamento; cor: string }[] = [
   {
     rotulo: 'Nova despesa',
@@ -165,7 +170,7 @@ function BarraNavegacao({ onLancar }: { onLancar: () => void }) {
   const meio = Math.ceil(NAVEGACAO.length / 2)
 
   const item = ({ href, rotulo, icone }: ItemNavegacao) => {
-    const ativo = href === '/' ? caminho === '/' : caminho.startsWith(href)
+    const ativo = estaAtivo(caminho, href)
     return (
       <Link
         key={href}
@@ -184,7 +189,7 @@ function BarraNavegacao({ onLancar }: { onLancar: () => void }) {
   return (
     <nav
       aria-label="Navegação principal"
-      className="fixed inset-x-0 bottom-0 z-40 border-t border-slate-200/80 bg-white/95 px-3 pb-[max(env(safe-area-inset-bottom),8px)] pt-1.5 backdrop-blur-xl dark:border-slate-800 dark:bg-slate-950/95"
+      className="fixed inset-x-0 bottom-0 z-40 border-t lg:hidden border-slate-200/80 bg-white/95 px-3 pb-[max(env(safe-area-inset-bottom),8px)] pt-1.5 backdrop-blur-xl dark:border-slate-800 dark:bg-slate-950/95"
     >
       <div className="mx-auto flex max-w-lg items-center gap-1">
         {NAVEGACAO.slice(0, meio).map(item)}
@@ -201,6 +206,52 @@ function BarraNavegacao({ onLancar }: { onLancar: () => void }) {
         {NAVEGACAO.slice(meio).map(item)}
       </div>
     </nav>
+  )
+}
+
+/** Desktop (lg+): menu fixo à esquerda no lugar da barra inferior. */
+function BarraLateral({ onLancar }: { onLancar: () => void }) {
+  const caminho = usePathname()
+
+  return (
+    <aside className="fixed inset-y-0 left-0 z-40 hidden w-64 flex-col border-r border-slate-200/80 bg-white px-4 py-5 dark:border-slate-800 dark:bg-slate-950 lg:flex">
+      <Link href="/" className="mb-6 flex items-center gap-2 px-2">
+        <span className="flex h-9 w-9 items-center justify-center rounded-2xl bg-emerald-600 text-white shadow-sm">
+          <Icon name="wallet" size={19} />
+        </span>
+        <span className="text-xl font-extrabold tracking-tight">Finance</span>
+      </Link>
+
+      <button
+        type="button"
+        onClick={onLancar}
+        className="mb-6 flex h-11 items-center justify-center gap-2 rounded-2xl bg-emerald-600 text-sm font-bold text-white shadow-sm transition hover:bg-emerald-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-950"
+      >
+        <Icon name="plus" size={18} />
+        Novo lançamento
+      </button>
+
+      <nav aria-label="Navegação principal" className="flex flex-col gap-1">
+        {NAVEGACAO_LATERAL.map(({ href, rotulo, icone }) => {
+          const ativo = estaAtivo(caminho, href)
+          return (
+            <Link
+              key={href}
+              href={href}
+              aria-current={ativo ? 'page' : undefined}
+              className={`flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 ${
+                ativo
+                  ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-400'
+                  : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-900 dark:hover:text-slate-200'
+              }`}
+            >
+              <Icon name={icone} size={19} />
+              {rotulo}
+            </Link>
+          )
+        })}
+      </nav>
+    </aside>
   )
 }
 
@@ -248,10 +299,11 @@ export default function AppShell({ children }: { children: ReactNode }) {
 
   return (
     <Contexto.Provider value={valor}>
-      <div className="min-h-screen bg-slate-50 pb-28 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
+      <div className="min-h-screen bg-slate-50 pb-28 text-slate-900 dark:bg-slate-950 dark:text-slate-100 lg:pb-0 lg:pl-64">
         {children}
       </div>
 
+      <BarraLateral onLancar={() => setMenuAberto(true)} />
       <BarraNavegacao onLancar={() => setMenuAberto(true)} />
       <MenuLancamento aberto={menuAberto} onFechar={fecharMenu} onEscolher={abrirLancamento} />
 

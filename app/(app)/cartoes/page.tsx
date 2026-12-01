@@ -440,7 +440,7 @@ function ConteudoCartoes() {
 
   return (
     <main>
-      <div className="mx-auto w-full max-w-lg px-4 pb-8 pt-5 sm:px-5">
+      <div className={`mx-auto w-full max-w-lg px-4 pb-8 pt-5 sm:px-5 md:max-w-3xl lg:px-8 lg:pt-8 ${nivel === 'lista' ? 'lg:max-w-5xl' : ''}`}>
         <header className="mb-6 flex items-center gap-3">
           {nivel !== 'lista' && (
             <button type="button" onClick={voltar} aria-label="Voltar" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-600 hover:bg-slate-100 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800">
@@ -488,11 +488,11 @@ function ConteudoCartoes() {
             </button>
           </div>
         ) : (
-          <div className="space-y-3">
+          <div className="grid items-start gap-3 md:grid-cols-2">
             {ativos.map(renderCartao)}
             {inativos.length > 0 && (
               <>
-                <p className="px-1 pt-3 text-xs font-bold uppercase tracking-[0.14em] text-slate-400">Inativos</p>
+                <p className="px-1 pt-3 text-xs font-bold uppercase tracking-[0.14em] text-slate-400 md:col-span-2">Inativos</p>
                 {inativos.map(renderCartao)}
               </>
             )}

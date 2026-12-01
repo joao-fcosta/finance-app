@@ -259,7 +259,7 @@ export default function PaginaCategorias() {
 
   return (
     <main>
-      <div className="mx-auto w-full max-w-lg px-4 pb-8 pt-5 sm:px-5">
+      <div className="mx-auto w-full max-w-lg px-4 pb-8 pt-5 sm:px-5 md:max-w-2xl lg:px-8 lg:pt-8">
         <header className="mb-6 flex items-center gap-3">
           <Link href="/" aria-label="Voltar ao início" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-slate-600 transition hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800">
             <Icon name="arrow-left" size={20} />

@@ -485,7 +485,12 @@ function ConteudoParcelamentos() {
           ))}
         </div>
 
-        <div id="painel-parcelamentos" role="tabpanel" aria-labelledby={`aba-${aba}`} className="space-y-3">
+        <div
+          id="painel-parcelamentos"
+          role="tabpanel"
+          aria-labelledby={`aba-${aba}`}
+          className={lista.length > 0 ? 'grid items-start gap-3 md:grid-cols-2' : 'space-y-3'}
+        >
           {lista.length === 0 ? (
             <div className="rounded-3xl border border-dashed border-slate-300 px-5 py-10 text-center dark:border-slate-700">
               <p className="text-sm font-medium text-slate-600 dark:text-slate-300">
@@ -511,7 +516,7 @@ function ConteudoParcelamentos() {
 
   return (
     <main>
-      <div className="mx-auto w-full max-w-lg px-4 pb-8 pt-5 sm:px-5">
+      <div className="mx-auto w-full max-w-lg px-4 pb-8 pt-5 sm:px-5 md:max-w-3xl lg:max-w-5xl lg:px-8 lg:pt-8">
         <header className="mb-6 flex items-center gap-3">
           {emDetalhe ? (
             <button

@@ -429,6 +429,10 @@ export default function Dashboard() {
 
   // O HTML estático sai com "Resumo"; no navegador vale a última aba usada.
   const escolherAba = (nova: Aba, focar = false) => {
+    if (nova === 'resumo') {
+      setSelecionando(false);
+      setSelecionados(new Set());
+    }
     window.localStorage.setItem(CHAVE_ABA, nova);
     ouvintesAba.forEach((avisar) => avisar());
     if (focar) abasRef.current[nova]?.focus();
@@ -626,14 +630,15 @@ export default function Dashboard() {
 
   return (
     <main>
-      <div className={`mx-auto w-full max-w-lg px-4 pt-5 sm:px-5 ${selecionando ? 'pb-28' : 'pb-8'}`}>
+      <div className={`mx-auto w-full max-w-lg px-4 pt-5 sm:px-5 md:max-w-3xl lg:max-w-6xl lg:px-8 lg:pt-8 ${selecionando ? 'pb-28' : 'pb-8'}`}>
         <header className="mb-4 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 lg:hidden">
             <span className="flex h-9 w-9 items-center justify-center rounded-2xl bg-emerald-600 text-white shadow-sm">
               <Icon name="wallet" size={19} />
             </span>
             <h1 className="text-xl font-extrabold tracking-tight">Finance</h1>
           </div>
+          <h1 className="hidden text-2xl font-extrabold tracking-tight lg:block">Início</h1>
           <MenuPerfil />
         </header>
 
@@ -717,7 +722,7 @@ export default function Dashboard() {
         </section>
 
         {/* Abas */}
-        <div className="sticky top-0 z-30 -mx-4 mb-4 bg-slate-50/95 px-4 py-2 backdrop-blur-xl dark:bg-slate-950/95 sm:-mx-5 sm:px-5">
+        <div className="sticky top-0 z-30 -mx-4 mb-4 bg-slate-50/95 px-4 py-2 backdrop-blur-xl dark:bg-slate-950/95 sm:-mx-5 sm:px-5 lg:hidden">
           <div role="tablist" aria-label="Seções do painel" className="grid grid-cols-2 gap-1 rounded-2xl border border-slate-200/80 bg-white p-1 shadow-sm dark:border-slate-800 dark:bg-slate-900">
             {ABAS.map(({ id, rotulo }, indice) => {
               const ativa = aba === id;
@@ -756,7 +761,8 @@ export default function Dashboard() {
           </div>
         </div>
 
-        <div role="tabpanel" id="painel-resumo" aria-labelledby="aba-resumo" hidden={aba !== 'resumo'}>
+        <div className="lg:grid lg:grid-cols-2 lg:items-start lg:gap-8">
+        <div role="tabpanel" id="painel-resumo" aria-labelledby="aba-resumo" className={`${aba === 'resumo' ? '' : 'hidden'} lg:block`}>
           {/* 2-5. Indicadores */}
           <section className="mb-5 grid grid-cols-2 gap-3">
             <Indicador
@@ -887,7 +893,7 @@ export default function Dashboard() {
           </section>
         </div>
 
-        <div role="tabpanel" id="painel-lancamentos" aria-labelledby="aba-lancamentos" hidden={aba !== 'lancamentos'}>
+        <div role="tabpanel" id="painel-lancamentos" aria-labelledby="aba-lancamentos" className={`${aba === 'lancamentos' ? '' : 'hidden'} lg:block`}>
           {/* Busca e filtros */}
           <div className="mb-5 space-y-2.5" role="search">
             <div className="relative">
@@ -1084,10 +1090,11 @@ export default function Dashboard() {
           </>
           )}
         </div>
+        </div>
       </div>
 
-      {selecionando && aba === 'lancamentos' && !buscaEmTodos && (
-        <div className="fixed inset-x-0 bottom-[calc(max(env(safe-area-inset-bottom),8px)+96px)] z-50 px-4">
+      {selecionando && !buscaEmTodos && (
+        <div className="fixed inset-x-0 bottom-[calc(max(env(safe-area-inset-bottom),8px)+96px)] z-50 px-4 lg:bottom-6 lg:pl-64">
           <div className="mx-auto flex max-w-lg items-center gap-3 rounded-2xl bg-slate-900 p-2 pl-4 text-white shadow-xl dark:bg-slate-800">
             <span className="flex-1 text-sm font-semibold" aria-live="polite">
               {marcados.length} {marcados.length === 1 ? 'selecionada' : 'selecionadas'}

@@ -60,7 +60,7 @@ Cada pessoa cria as próprias categorias de despesa (ex.: Mercado, Moradia, Pets
 **Instalável (PWA):**
 No Android/Chrome, use "Instalar app" no menu do perfil (ou o aviso do navegador); no iPhone, Compartilhar → Adicionar à Tela de Início. Abre em tela cheia, com ícone próprio e atalhos para Lançamentos e Cartões. Sem internet, mostra uma página "Sem conexão": os dados financeiros nunca ficam em cache, para não exibir saldo desatualizado.
 
-**Navegação mensal, tema claro e escuro, mobile first e login com Google.**
+**Navegação mensal, tema claro e escuro, login com Google e layout responsivo:** no celular, barra inferior e abas; no tablet, listas em duas colunas; no desktop, menu lateral e o painel com Resumo e Lançamentos lado a lado.
 
 ---
 
