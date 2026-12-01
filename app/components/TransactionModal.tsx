@@ -3,6 +3,7 @@
 import { FormEvent, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { adicionarTransacao, atualizarTransacao, criarRecorrencia, registrarCompraCartao } from '@/app/actions'
 import Icon from '@/app/components/Icon'
+import SeletorCategoria from '@/app/components/SeletorCategoria'
 import { FORMAS_PAGAMENTO, FormaPagamento, ciclosDasParcelas } from '@/app/lib/cartoes'
 import { dataNoMes, dataValida, formatarData, formatarDataCurta, hoje, partes } from '@/app/lib/datas'
 import { adicionarMeses, formatarMesCurto, normalizarMes } from '@/app/lib/meses'
@@ -15,8 +16,8 @@ import {
   textoParaCentavos,
 } from '@/app/lib/money'
 import {
-  CATEGORIAS,
   Cartao,
+  Categoria,
   EscopoEdicao,
   StatusPagamento,
   TipoTransacao,
@@ -53,6 +54,10 @@ interface TransactionModalProps {
   cartaoInicial?: string
   /** Cartões do usuário (para compras no crédito). */
   cartoes?: Cartao[]
+  /** Categorias do usuário (despesas). */
+  categorias?: Categoria[]
+  /** Uma categoria foi criada pelo formulário (recarregar a lista). */
+  onCategoriaCriada?: () => void
   mesAtual: string
   transacaoParaEditar?: TransacaoEditavel | null
   /** Total de parcelas do parcelamento (apenas para exibição). */
@@ -105,6 +110,8 @@ export default function TransactionModal({
   formaInicial,
   cartaoInicial,
   cartoes = [],
+  categorias = [],
+  onCategoriaCriada,
   mesAtual,
   transacaoParaEditar = null,
   totalParcelas,
@@ -122,7 +129,13 @@ export default function TransactionModal({
   const [valorCentavos, setValorCentavos] = useState(() =>
     edicao ? reaisParaCentavos(Number(edicao.valor_estimado)) : 0
   )
-  const [categoriaId, setCategoriaId] = useState<number>(edicao?.categoria_id ?? 1)
+  // Nova despesa: começa na primeira categoria ativa (ordem alfabética).
+  const [categoriaId, setCategoriaId] = useState<number>(
+    () =>
+      edicao?.categoria_id ??
+      [...categorias].filter((c) => c.ativa).sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'))[0]?.id ??
+      0
+  )
   const [mes, setMes] = useState(edicao?.mes_referencia ?? mesAtual)
   const [vencimento, setVencimento] = useState(edicao?.data_vencimento ?? '')
   const [modo, setModo] = useState<ModoLancamento>(() =>
@@ -291,7 +304,7 @@ export default function TransactionModal({
       novos.cartao = cartoesAtivos.length ? 'Escolha o cartão.' : 'Cadastre um cartão em Cartões para lançar no crédito.'
     }
 
-    if (ehDespesa && !CATEGORIAS.some((c) => c.id === categoriaId)) {
+    if (ehDespesa && !categoriaId) {
       novos.categoria = 'Selecione uma categoria.'
     }
 
@@ -601,39 +614,17 @@ export default function TransactionModal({
 
             {/* Categoria (despesas) */}
             {ehDespesa && (
-              <fieldset>
-                <legend className="mb-1.5 block text-sm font-semibold text-slate-700 dark:text-slate-200">Categoria</legend>
-                <div className="grid grid-cols-3 gap-2">
-                  {CATEGORIAS.map((categoria) => {
-                    const ativa = categoriaId === categoria.id
-                    return (
-                      <label
-                        key={categoria.id}
-                        className={`flex min-h-14 cursor-pointer flex-col items-center justify-center rounded-2xl border px-2 py-2 text-center text-xs font-bold leading-tight transition has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-emerald-500 ${
-                          ativa
-                            ? 'border-emerald-500 bg-emerald-50 text-emerald-800 dark:border-emerald-500 dark:bg-emerald-950/50 dark:text-emerald-300'
-                            : 'border-slate-200 bg-white text-slate-600 hover:border-slate-300 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-300'
-                        }`}
-                      >
-                        <input
-                          type="radio"
-                          name="categoria"
-                          value={categoria.id}
-                          checked={ativa}
-                          onChange={() => {
-                            setCategoriaId(categoria.id)
-                            limparErro('categoria')
-                          }}
-                          className="sr-only"
-                        />
-                        {categoria.nome}
-                        <span className="mt-0.5 text-[10px] font-semibold opacity-70">{categoria.meta}%</span>
-                      </label>
-                    )
-                  })}
-                </div>
-                {erros.categoria && <p className="mt-1.5 text-xs font-medium text-rose-600 dark:text-rose-400">{erros.categoria}</p>}
-              </fieldset>
+              <SeletorCategoria
+                categorias={categorias}
+                valor={categoriaId || null}
+                onChange={(id) => {
+                  setCategoriaId(id)
+                  limparErro('categoria')
+                }}
+                erro={erros.categoria}
+                onCategoriaCriada={onCategoriaCriada}
+                onGerenciar={onClose}
+              />
             )}
 
             {/* Forma de pagamento (despesas novas) */}

@@ -217,7 +217,7 @@ function ConteudoParcelamentos() {
   const [erro, setErro] = useState<string | null>(null)
   const [versao, setVersao] = useState(0)
   const [aba, setAba] = useState<'ativos' | 'finalizados'>('ativos')
-  const { mostrar, abrirLancamento, notificarAlteracao, versaoDados } = useApp()
+  const { mostrar, abrirLancamento, notificarAlteracao, versaoDados, categorias } = useApp()
   const recarregar = useCallback(() => setVersao((v) => v + 1), [])
   const operacoes = useOperacoesTransacao({ onConcluido: notificarAlteracao, mostrarMensagem: mostrar })
 
@@ -251,9 +251,9 @@ function ConteudoParcelamentos() {
       parcelamentos.map((parcelamento) => ({
         parcelamento,
         resumo: resumirParcelamento(parcelamento, mesHoje),
-        categoria: nomeCategoria(parcelamento.parcelas[0]?.categoria_id ?? null),
+        categoria: nomeCategoria(categorias, parcelamento.parcelas[0]?.categoria_id ?? null),
       })),
-    [parcelamentos, mesHoje]
+    [parcelamentos, mesHoje, categorias]
   )
 
   const ativos = useMemo(

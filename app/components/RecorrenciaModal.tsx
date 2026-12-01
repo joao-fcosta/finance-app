@@ -6,7 +6,8 @@ import Icon from '@/app/components/Icon'
 import { dataValida, formatarData } from '@/app/lib/datas'
 import { centavosParaTextoCampo, reaisParaCentavos, textoParaCentavos } from '@/app/lib/money'
 import { descreverFrequencia } from '@/app/lib/recorrencias'
-import { CATEGORIAS, type Recorrencia } from '@/app/lib/types'
+import SeletorCategoria from '@/app/components/SeletorCategoria'
+import type { Categoria, Recorrencia } from '@/app/lib/types'
 
 const classeCampo =
   'w-full rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-base text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-emerald-500 focus:bg-white focus:ring-2 focus:ring-emerald-500/30 dark:border-slate-700 dark:bg-slate-950 dark:text-white'
@@ -18,16 +19,20 @@ const classeCampo =
  */
 export default function RecorrenciaModal({
   recorrencia,
+  categorias,
+  onCategoriaCriada,
   onClose,
   onSalvo,
 }: {
   recorrencia: Recorrencia
+  categorias: Categoria[]
+  onCategoriaCriada?: () => void
   onClose: () => void
   onSalvo: (mensagem: string) => void
 }) {
   const [nome, setNome] = useState(recorrencia.nome)
   const [valorCentavos, setValorCentavos] = useState(() => reaisParaCentavos(Number(recorrencia.valor)))
-  const [categoriaId, setCategoriaId] = useState(recorrencia.categoria_id ?? 1)
+  const [categoriaId, setCategoriaId] = useState<number | null>(recorrencia.categoria_id ?? null)
   const [temFim, setTemFim] = useState(!!recorrencia.data_fim)
   const [dataFim, setDataFim] = useState(recorrencia.data_fim ?? '')
   const [erro, setErro] = useState<string | null>(null)
@@ -54,6 +59,10 @@ export default function RecorrenciaModal({
       return setErro(`A data final deve ser a partir de ${formatarData(recorrencia.data_inicio)}.`)
     }
 
+    if (ehDespesa && !categoriaId) {
+      return setErro('Selecione uma categoria.')
+    }
+
     setSalvando(true)
     setErro(null)
     try {
@@ -61,7 +70,7 @@ export default function RecorrenciaModal({
         id: recorrencia.id,
         nome,
         valorCentavos,
-        categoriaId: ehDespesa ? categoriaId : undefined,
+        categoriaId: ehDespesa && categoriaId ? categoriaId : undefined,
         dataFim: temFim ? dataFim : null,
       })
       if (resultado.ok) onSalvo(resultado.mensagem)
@@ -121,24 +130,13 @@ export default function RecorrenciaModal({
             </div>
 
             {ehDespesa && (
-              <fieldset>
-                <legend className="mb-1.5 block text-sm font-semibold text-slate-700 dark:text-slate-200">Categoria</legend>
-                <div className="grid grid-cols-3 gap-2">
-                  {CATEGORIAS.map((c) => (
-                    <label
-                      key={c.id}
-                      className={`flex min-h-12 cursor-pointer items-center justify-center rounded-2xl border px-2 text-center text-xs font-bold leading-tight transition has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-emerald-500 ${
-                        categoriaId === c.id
-                          ? 'border-emerald-500 bg-emerald-50 text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300'
-                          : 'border-slate-200 text-slate-600 dark:border-slate-700 dark:text-slate-300'
-                      }`}
-                    >
-                      <input type="radio" name="rec-categoria" checked={categoriaId === c.id} onChange={() => setCategoriaId(c.id)} className="sr-only" />
-                      {c.nome}
-                    </label>
-                  ))}
-                </div>
-              </fieldset>
+              <SeletorCategoria
+                categorias={categorias}
+                valor={categoriaId}
+                onChange={setCategoriaId}
+                onCategoriaCriada={onCategoriaCriada}
+                onGerenciar={onClose}
+              />
             )}
 
             <div>

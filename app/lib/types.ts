@@ -133,14 +133,22 @@ export interface Recorrencia {
 /** Escopo de edição de uma parcela. */
 export type EscopoEdicao = 'unica' | 'futuras'
 
-export const CATEGORIAS = [
-  { id: 1, nome: 'Necessidades', meta: 50 },
-  { id: 2, nome: 'Estilo de vida', meta: 30 },
-  { id: 3, nome: 'Projetos e poupança', meta: 20 },
-] as const
+/** Categoria de despesa, cadastrada por cada usuário (FASE 9). */
+export interface Categoria {
+  id: number
+  nome: string
+  /** Arquivada (false): some das opções de novos lançamentos. */
+  ativa: boolean
+}
 
-export function nomeCategoria(categoriaId: number | null): string | null {
-  return CATEGORIAS.find((categoria) => categoria.id === categoriaId)?.nome ?? null
+export interface CategoriaComUso extends Categoria {
+  lancamentos: number
+  recorrencias: number
+}
+
+export function nomeCategoria(categorias: readonly Pick<Categoria, 'id' | 'nome'>[], categoriaId: number | null): string | null {
+  if (categoriaId === null) return null
+  return categorias.find((categoria) => categoria.id === categoriaId)?.nome ?? null
 }
 
 /** Remove o sufixo "(3/12)" adicionado aos nomes das parcelas. */

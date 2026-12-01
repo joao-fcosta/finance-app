@@ -10,7 +10,7 @@ async function criarCartao(b: Banco, usuario: string, nome = 'Nubank', fechament
 }
 
 const comprar = (b: Banco, usuario: string, cartao: string, data: string, valores: number[]) =>
-  b.qComo(usuario, `select registrar_compra_cartao($1, 'Compra', 2, $2::date, $3::numeric[])`, [cartao, data, valores])
+  b.qComo(usuario, `select registrar_compra_cartao($1, 'Compra', ${usuario === B ? 12 : 2}, $2::date, $3::numeric[])`, [cartao, data, valores])
 
 interface LinhaResumo {
   id: string

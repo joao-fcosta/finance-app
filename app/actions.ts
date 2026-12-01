@@ -21,6 +21,8 @@ import { MAX_CENTAVOS, centavosParaReais, distribuirParcelas, formatarCentavos, 
 import type {
   Cartao,
   CartaoComResumo,
+  Categoria,
+  CategoriaComUso,
   EscopoEdicao,
   FaturaDetalhada,
   FaturaResumo,
@@ -30,7 +32,6 @@ import type {
   TipoTransacao,
   Transacao,
 } from '@/app/lib/types'
-import { CATEGORIAS } from '@/app/lib/types'
 
 async function criarSupabase() {
   const cookieStore = await cookies()
@@ -106,9 +107,13 @@ function mensagemDoBanco(error: ErroBanco, padrao: string) {
   // foreign_key_violation: excluir cartão que ainda tem compras ou
   // recorrências; ou referência a registro inexistente/de outro usuário.
   if (error.code === '23503') {
-    return /table "cartoes"/.test(error.message)
-      ? 'Este cartão tem compras ou recorrências registradas. Desative-o para mantê-lo no histórico.'
-      : 'Registro relacionado não encontrado.'
+    if (/table "cartoes"/.test(error.message)) {
+      return 'Este cartão tem compras ou recorrências registradas. Desative-o para mantê-lo no histórico.'
+    }
+    if (/categoria/.test(error.message)) {
+      return 'Categoria não encontrada. Escolha outra.'
+    }
+    return 'Registro relacionado não encontrado.'
   }
 
   return padrao
@@ -207,7 +212,8 @@ function validarCategoria(tipo: TipoTransacao, categoriaId?: number) {
     return null
   }
 
-  if (categoriaId === undefined || ![1, 2, 3].includes(categoriaId)) {
+  // A posse da categoria é garantida pela FK composta (categoria_id, usuario_id).
+  if (categoriaId === undefined || !Number.isInteger(categoriaId) || categoriaId <= 0) {
     throw new ErroValidacao('Selecione uma categoria.')
   }
 
@@ -491,13 +497,17 @@ export interface ResultadoBusca {
  * diferenciar acentos. Os mais recentes primeiro (RPC buscar_lancamentos,
  * FASE 8).
  */
-export async function buscarEmTodosOsMeses(texto: string): Promise<ResultadoBusca> {
+export async function buscarEmTodosOsMeses(texto: string, categoriasCombinam: number[] = []): Promise<ResultadoBusca> {
   const busca = normalizarBusca(String(texto ?? ''))
   if (busca.length < 2) return { resultados: [], mais: false }
   if (busca.length > 100) throw new Error('Busca longa demais.')
 
   const { supabase } = await obterContexto()
-  const categorias = CATEGORIAS.filter((c) => normalizarBusca(c.nome).includes(busca)).map((c) => c.id)
+  // Ids das categorias do usuário cujo nome combina com o texto (o app já
+  // as tem carregadas). A função filtra por usuário: ids de outros não acham nada.
+  const categorias = (Array.isArray(categoriasCombinam) ? categoriasCombinam : [])
+    .filter((id) => Number.isInteger(id) && id > 0)
+    .slice(0, 100)
 
   const { data, error } = await supabase.rpc('buscar_lancamentos', {
     p_texto: busca,
@@ -1395,6 +1405,132 @@ export async function desfazerPagamentoFatura(pagamentoId: string): Promise<Resu
 }
 
 /** Lista simples dos cartões (formulários e rótulos). Em caso de erro: vazia. */
+/*
+ * =====================================================
+ * CATEGORIAS (FASE 9)
+ * =====================================================
+ */
+
+function validarNomeCategoria(nome: string) {
+  const limpo = String(nome ?? '').trim().replace(/\s+/g, ' ')
+  if (!limpo) throw new ErroValidacao('Informe o nome da categoria.')
+  if (limpo.length > 40) throw new ErroValidacao('Use no máximo 40 caracteres.')
+  return limpo
+}
+
+function validarIdCategoria(id: number) {
+  if (!Number.isInteger(id) || id <= 0) throw new ErroValidacao('Categoria inválida.')
+  return id
+}
+
+function erroCategoria(error: ErroBanco, padrao: string) {
+  if (error.code === '23505') return 'Já existe uma categoria com esse nome.'
+  return mensagemDoBanco(error, padrao)
+}
+
+/**
+ * Categorias do usuário (ativas e arquivadas). Quem ainda não tem
+ * nenhuma recebe as categorias iniciais.
+ */
+export async function listarCategorias(): Promise<Categoria[]> {
+  const { supabase, user } = await obterContexto()
+
+  const consultar = () =>
+    supabase.from('categorias').select('id, nome, ativa').eq('usuario_id', user.id).order('nome', { ascending: true })
+
+  let { data, error } = await consultar()
+  if (!error && data && data.length === 0) {
+    const criacao = await supabase.rpc('criar_categorias_padrao')
+    if (criacao.error) console.error('Erro ao criar categorias iniciais:', criacao.error)
+    else ({ data, error } = await consultar())
+  }
+
+  if (error) {
+    console.error('Erro ao listar categorias:', error)
+    return []
+  }
+  return (data ?? []) as Categoria[]
+}
+
+/** Categorias com a quantidade de lançamentos e recorrências (tela de gestão). */
+export async function listarCategoriasComUso(): Promise<CategoriaComUso[]> {
+  const { supabase } = await obterContexto()
+  const { data, error } = await supabase.rpc('categorias_com_uso')
+  if (error) {
+    console.error('Erro ao listar categorias:', error)
+    throw new Error('Não foi possível carregar suas categorias.')
+  }
+  return (data ?? []) as CategoriaComUso[]
+}
+
+export async function criarCategoria(nome: string): Promise<Resultado<{ categoria: Categoria }>> {
+  return executar(async () => {
+    const { supabase, user } = await obterContexto()
+    const { data, error } = await supabase
+      .from('categorias')
+      .insert({ usuario_id: user.id, nome: validarNomeCategoria(nome) })
+      .select('id, nome, ativa')
+      .single()
+
+    if (error || !data) {
+      return { ok: false, erro: erroCategoria(error ?? { message: 'sem retorno' }, 'Não foi possível criar a categoria.') }
+    }
+    return { ok: true, mensagem: 'Categoria criada.', dados: { categoria: data as Categoria } }
+  }, 'Não foi possível criar a categoria.')
+}
+
+export async function renomearCategoria(id: number, nome: string): Promise<Resultado> {
+  return executar(async () => {
+    const { supabase, user } = await obterContexto()
+    const { data, error } = await supabase
+      .from('categorias')
+      .update({ nome: validarNomeCategoria(nome) })
+      .eq('id', validarIdCategoria(id))
+      .eq('usuario_id', user.id)
+      .select('id')
+
+    if (error) return { ok: false, erro: erroCategoria(error, 'Não foi possível renomear a categoria.') }
+    if (!data?.length) return { ok: false, erro: 'Categoria não encontrada.' }
+    return { ok: true, mensagem: 'Categoria renomeada.' }
+  }, 'Não foi possível renomear a categoria.')
+}
+
+/** Arquivar esconde a categoria das opções de novos lançamentos; o histórico fica. */
+export async function definirCategoriaAtiva(id: number, ativa: boolean): Promise<Resultado> {
+  return executar(async () => {
+    const { supabase, user } = await obterContexto()
+    const { data, error } = await supabase
+      .from('categorias')
+      .update({ ativa: !!ativa })
+      .eq('id', validarIdCategoria(id))
+      .eq('usuario_id', user.id)
+      .select('id')
+
+    if (error) return { ok: false, erro: mensagemDoBanco(error, 'Não foi possível atualizar a categoria.') }
+    if (!data?.length) return { ok: false, erro: 'Categoria não encontrada.' }
+    return { ok: true, mensagem: ativa ? 'Categoria reativada.' : 'Categoria arquivada.' }
+  }, 'Não foi possível atualizar a categoria.')
+}
+
+/** Exclui; se estiver em uso, move tudo para `destinoId` antes. */
+export async function excluirCategoria(id: number, destinoId: number | null): Promise<Resultado<{ movidos: number }>> {
+  return executar(async () => {
+    const { supabase } = await obterContexto()
+    const { data, error } = await supabase.rpc('excluir_categoria', {
+      p_categoria_id: validarIdCategoria(id),
+      p_destino_id: destinoId === null ? null : validarIdCategoria(destinoId),
+    })
+
+    if (error) return { ok: false, erro: mensagemDoBanco(error, 'Não foi possível excluir a categoria.') }
+    const movidos = Number(data ?? 0)
+    return {
+      ok: true,
+      mensagem: movidos > 0 ? `Categoria excluída. ${movidos} ${movidos === 1 ? 'item movido' : 'itens movidos'}.` : 'Categoria excluída.',
+      dados: { movidos },
+    }
+  }, 'Não foi possível excluir a categoria.')
+}
+
 export async function listarCartoes(): Promise<Cartao[]> {
   const { supabase, user } = await obterContexto()
 

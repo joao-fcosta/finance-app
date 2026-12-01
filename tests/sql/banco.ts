@@ -54,13 +54,33 @@ async function montarBanco(opcoes: { dadosAntes?: string; ate?: string }): Promi
 
   if (opcoes.dadosAntes) await db.exec(opcoes.dadosAntes)
 
+  let ultima = ''
   for (const arquivo of listarMigrations()) {
     await aplicar(db, lerMigration(arquivo))
+    ultima = arquivo
     if (opcoes.ate && arquivo.startsWith(opcoes.ate)) break
   }
 
+  // Desde a FASE 9 as categorias são de cada usuário. Ids fixos para os
+  // testes: A = 1, 2, 3; B = 11, 12, 13 (se o usuário ainda não tiver).
+  if (ultima >= '20261202120000') await db.exec(SEMENTE_CATEGORIAS)
+
   return db
 }
+
+export const CATEGORIAS_A = [1, 2, 3] as const
+export const CATEGORIAS_B = [11, 12, 13] as const
+
+const SEMENTE_CATEGORIAS = `
+  insert into categorias (id, usuario_id, nome)
+  select v.id, v.usuario_id::uuid, v.nome
+    from (values
+      (1, '${USUARIO_A}', 'Necessidades'), (2, '${USUARIO_A}', 'Estilo de vida'), (3, '${USUARIO_A}', 'Projetos e poupança'),
+      (11, '${USUARIO_B}', 'Necessidades'), (12, '${USUARIO_B}', 'Estilo de vida'), (13, '${USUARIO_B}', 'Projetos e poupança')
+    ) as v(id, usuario_id, nome)
+   where not exists (select 1 from categorias c where c.usuario_id = v.usuario_id::uuid);
+  select setval('categorias_id_seq', greatest(100, (select max(id) from categorias)));
+`
 
 // Banco padrão (sem dados prévios, todas as migrations) montado uma vez
 // por arquivo de teste e clonado a partir de um dump: bem mais rápido.

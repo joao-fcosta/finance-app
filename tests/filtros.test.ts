@@ -23,7 +23,10 @@ const l = (campos: Partial<LancamentoFiltravel>): LancamentoFiltravel => ({
 })
 
 const filtro = (campos: Partial<FiltroLancamentos>): FiltroLancamentos => ({ ...FILTRO_VAZIO, ...campos })
-const casa = (t: LancamentoFiltravel, f: Partial<FiltroLancamentos>) => lancamentoCorresponde(t, filtro(f), MES_HOJE)
+// Categorias do usuário (cadastráveis): o nome vem de fora.
+const NOMES: Record<number, string> = { 1: 'Moradia', 2: 'Lazer e diversão' }
+const nomeDaCategoria = (id: number | null) => (id === null ? null : NOMES[id] ?? null)
+const casa = (t: LancamentoFiltravel, f: Partial<FiltroLancamentos>) => lancamentoCorresponde(t, filtro(f), MES_HOJE, nomeDaCategoria)
 
 describe('busca por texto', () => {
   it('ignora acentos, maiúsculas e espaços nas pontas', () => {
@@ -34,7 +37,8 @@ describe('busca por texto', () => {
   })
 
   it('também procura no nome da categoria', () => {
-    expect(casa(l({ nome: 'Cinema', categoria_id: 2 }), { texto: 'estilo' })).toBe(true)
+    expect(casa(l({ nome: 'Cinema', categoria_id: 2 }), { texto: 'diversao' })).toBe(true)
+    expect(casa(l({ nome: 'Cinema', categoria_id: 2 }), { texto: 'moradia' })).toBe(false)
   })
 
   it('sem filtro, tudo aparece, exceto compras no cartão (ficam na fatura)', () => {

@@ -73,19 +73,24 @@ describe('FASE 1 — migration sobre dados legados', () => {
 
 describe('FASE 1 — RPCs de parcelamento', () => {
   let b: Banco
+  // Categorias de A criadas pela FASE 9 a partir das globais (ids novos).
+  let cat1: number
+  let cat2: number
 
   beforeAll(async () => {
     b = await criarBanco({ dadosAntes: DADOS_LEGADOS })
+    const ids = await b.q<{ id: number }>(`select id from categorias where usuario_id = '${A}' order by id`)
+    ;[cat1, cat2] = ids.map((c) => c.id)
   })
 
   it('cria parcelamento com soma exata e preserva valor contratado nas edições', async () => {
     const [{ id }] = await b.qComo<{ id: string }>(A,
-      `select criar_parcelamento('TV', 'despesa', 2, '2026-11', array[33.34, 33.33, 33.33]::numeric[]) as id`)
+      `select criar_parcelamento('TV', 'despesa', ${cat2}, '2026-11', array[33.34, 33.33, 33.33]::numeric[]) as id`)
     const parcelas = await b.q<{ id: string; mes_referencia: string; valor_estimado: string }>(
       `select id, mes_referencia, valor_estimado from transacoes where parcelamento_id = $1 order by numero_parcela`, [id])
     expect(parcelas.map((p) => p.mes_referencia)).toEqual(['2026-11', '2026-12', '2027-01'])
 
-    await b.qComo(A, `select editar_parcela($1, 'unica', 'TV', 50, '2026-12', 2)`, [parcelas[1].id])
+    await b.qComo(A, `select editar_parcela($1, 'unica', 'TV', 50, '2026-12', ${cat2})`, [parcelas[1].id])
     const [p] = await b.q<{ valor_total: string; valor_contratado: string }>(
       `select valor_total, valor_contratado from parcelamentos where id = $1`, [id])
     expect(Number(p.valor_total)).toBe(116.67)
@@ -98,7 +103,7 @@ describe('FASE 1 — RPCs de parcelamento', () => {
 
   it('exclusão individual não exclui o parcelamento; parcela paga é protegida', async () => {
     const [{ id }] = await b.qComo<{ id: string }>(A,
-      `select criar_parcelamento('Mesa', 'despesa', 1, '2026-11', array[10, 10, 10]::numeric[]) as id`)
+      `select criar_parcelamento('Mesa', 'despesa', ${cat1}, '2026-11', array[10, 10, 10]::numeric[]) as id`)
     const ps = await b.q<{ id: string }>(`select id from transacoes where parcelamento_id = $1 order by numero_parcela`, [id])
 
     await b.qComo(A, `update transacoes set status_pagamento = 'pago', pago_em = now() where id = $1`, [ps[0].id])

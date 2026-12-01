@@ -1,5 +1,6 @@
 'use client'
 
+import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { useEffect, useId, useRef, useState } from 'react'
 import { obterPerfil, type Perfil } from '@/app/actions'
@@ -97,6 +98,15 @@ export default function MenuPerfil() {
             {perfil?.email && <p className="truncate text-xs text-slate-500 dark:text-slate-400">{perfil.email}</p>}
           </div>
           <div className="my-1 border-t border-slate-100 dark:border-slate-800" />
+          <Link
+            href="/categorias"
+            role="menuitem"
+            onClick={() => setAberto(false)}
+            className="flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-left text-sm font-semibold text-slate-700 transition hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800"
+          >
+            <Icon name="tag" size={16} />
+            Categorias
+          </Link>
           <button
             type="button"
             role="menuitem"

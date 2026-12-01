@@ -9,7 +9,7 @@ import RecorrenciaModal from '@/app/components/RecorrenciaModal'
 import { descreverPrazo, formatarData, formatarDataCurta, hoje } from '@/app/lib/datas'
 import { formatarCentavos, reaisParaCentavos } from '@/app/lib/money'
 import { descreverFrequencia, proximaOcorrencia, valorMensalEquivalenteCentavos } from '@/app/lib/recorrencias'
-import { nomeCategoria, type Recorrencia } from '@/app/lib/types'
+import { nomeCategoria, type Categoria, type Recorrencia } from '@/app/lib/types'
 
 type Aba = 'ativa' | 'pausada' | 'encerrada'
 type Acao = 'pausar' | 'reativar' | 'encerrar' | 'excluir'
@@ -38,10 +38,10 @@ const CONFIRMACOES: Record<Exclude<Acao, 'reativar'>, { titulo: string; texto: s
   },
 }
 
-function CartaoRecorrencia({ recorrencia, dataHoje, onAbrir }: { recorrencia: Recorrencia; dataHoje: string; onAbrir: () => void }) {
+function CartaoRecorrencia({ recorrencia, categorias, dataHoje, onAbrir }: { recorrencia: Recorrencia; categorias: Categoria[]; dataHoje: string; onAbrir: () => void }) {
   const receita = recorrencia.tipo === 'receita'
   const proxima = proximaOcorrencia(recorrencia, dataHoje)
-  const categoria = nomeCategoria(recorrencia.categoria_id)
+  const categoria = nomeCategoria(categorias, recorrencia.categoria_id)
 
   return (
     <button
@@ -82,7 +82,7 @@ function CartaoRecorrencia({ recorrencia, dataHoje, onAbrir }: { recorrencia: Re
 }
 
 export default function PaginaRecorrencias() {
-  const { mostrar, abrirLancamento, notificarAlteracao, versaoDados } = useApp()
+  const { mostrar, abrirLancamento, notificarAlteracao, versaoDados, categorias } = useApp()
   const [recorrencias, setRecorrencias] = useState<Recorrencia[]>([])
   const [loading, setLoading] = useState(true)
   const [erro, setErro] = useState<string | null>(null)
@@ -244,7 +244,7 @@ export default function PaginaRecorrencias() {
               )}
             </div>
           ) : (
-            lista.map((r) => <CartaoRecorrencia key={r.id} recorrencia={r} dataHoje={dataHoje} onAbrir={() => setMenu(r)} />)
+            lista.map((r) => <CartaoRecorrencia key={r.id} recorrencia={r} categorias={categorias} dataHoje={dataHoje} onAbrir={() => setMenu(r)} />)
           )}
         </div>
       </div>
@@ -285,6 +285,8 @@ export default function PaginaRecorrencias() {
       {editando && (
         <RecorrenciaModal
           recorrencia={editando}
+          categorias={categorias}
+          onCategoriaCriada={notificarAlteracao}
           onClose={() => setEditando(null)}
           onSalvo={(mensagem) => {
             setEditando(null)

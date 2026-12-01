@@ -12,13 +12,13 @@ import {
   useRef,
   useState,
 } from 'react'
-import { listarCartoes } from '@/app/actions'
+import { listarCartoes, listarCategorias } from '@/app/actions'
 import Icon, { type IconName } from '@/app/components/Icon'
 import Toast, { useToast, type AcaoToast } from '@/app/components/Toast'
 import TransactionModal, { type ModoLancamento, type TransacaoEditavel } from '@/app/components/TransactionModal'
 import { mesCorrente } from '@/app/lib/meses'
 import type { FormaPagamento } from '@/app/lib/cartoes'
-import type { Cartao, TipoTransacao } from '@/app/lib/types'
+import type { Cartao, Categoria, TipoTransacao } from '@/app/lib/types'
 
 /*
  * Estrutura comum das telas autenticadas: navegação inferior, botão de
@@ -51,6 +51,8 @@ interface ContextoApp {
   setMesSelecionado: (mes: string) => void
   /** Cartões do usuário. */
   cartoes: Cartao[]
+  /** Categorias do usuário (ativas e arquivadas). */
+  categorias: Categoria[]
 }
 
 const Contexto = createContext<ContextoApp | null>(null)
@@ -214,12 +216,16 @@ export default function AppShell({ children }: { children: ReactNode }) {
   const [formulario, setFormulario] = useState<EstadoFormulario | null>(null)
   const contadorFormulario = useRef(0)
   const [cartoes, setCartoes] = useState<Cartao[]>([])
+  const [categorias, setCategorias] = useState<Categoria[]>([])
 
   useEffect(() => {
     let cancelado = false
     listarCartoes()
       .then((lista) => !cancelado && setCartoes(lista))
       .catch((e) => console.error('Erro ao carregar cartões:', e))
+    listarCategorias()
+      .then((lista) => !cancelado && setCategorias(lista))
+      .catch((e) => console.error('Erro ao carregar categorias:', e))
     return () => {
       cancelado = true
     }
@@ -236,8 +242,8 @@ export default function AppShell({ children }: { children: ReactNode }) {
   const fecharMenu = useCallback(() => setMenuAberto(false), [])
 
   const valor = useMemo<ContextoApp>(
-    () => ({ mostrar, abrirLancamento, notificarAlteracao, versaoDados, mesSelecionado, setMesSelecionado, cartoes }),
-    [mostrar, abrirLancamento, notificarAlteracao, versaoDados, mesSelecionado, cartoes]
+    () => ({ mostrar, abrirLancamento, notificarAlteracao, versaoDados, mesSelecionado, setMesSelecionado, cartoes, categorias }),
+    [mostrar, abrirLancamento, notificarAlteracao, versaoDados, mesSelecionado, cartoes, categorias]
   )
 
   return (
@@ -263,6 +269,8 @@ export default function AppShell({ children }: { children: ReactNode }) {
           formaInicial={formulario.formaPagamento}
           cartaoInicial={formulario.cartaoId}
           cartoes={cartoes}
+          categorias={categorias}
+          onCategoriaCriada={notificarAlteracao}
           mesAtual={formulario.mes ?? mesSelecionado}
           transacaoParaEditar={formulario.transacao ?? null}
           totalParcelas={formulario.totalParcelas}

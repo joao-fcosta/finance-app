@@ -33,7 +33,7 @@ import {
   selecionavelEmLote,
 } from '@/app/lib/filtros';
 import { situacaoParcela } from '@/app/lib/parcelamentos';
-import { CATEGORIAS, nomeCategoria, type TipoTransacao, type Transacao } from '@/app/lib/types';
+import { nomeCategoria, type TipoTransacao, type Transacao } from '@/app/lib/types';
 
 const ICONE_ORIGEM: Record<OrigemCompromisso, IconName> = {
   recorrente: 'repeat',
@@ -49,7 +49,11 @@ const COR_ORIGEM: Record<OrigemCompromisso, string> = {
   fatura: 'bg-sky-50 text-sky-700 dark:bg-sky-950/50 dark:text-sky-400',
 };
 
-const CORES_CATEGORIA: Record<number, string> = { 1: 'bg-sky-500', 2: 'bg-violet-500', 3: 'bg-emerald-500' };
+/** Cores das barras de "Gastos por categoria" (na ordem do maior gasto). */
+const CORES_BARRAS = ['bg-emerald-500', 'bg-sky-500', 'bg-violet-500', 'bg-amber-500', 'bg-rose-500', 'bg-teal-500'];
+/** Quantas categorias aparecem antes de agrupar o resto em "Outras". */
+const MAX_CATEGORIAS_GRAFICO = 6;
+type NomeDaCategoria = (id: number | null) => string | null;
 
 type Aba = 'resumo' | 'lancamentos';
 const ABAS: { id: Aba; rotulo: string }[] = [
@@ -101,20 +105,51 @@ function Indicador({ rotulo, valor, detalhe, icone, cor, onClick }: { rotulo: st
   );
 }
 
-function CategoryProgress({ title, valueCentavos, percentage, color }: { title: string; valueCentavos: number; percentage: number; color: string }) {
-  return (
-    <div>
-      <div className="mb-2 flex items-end justify-between gap-3">
-        <span className="text-sm font-semibold">{title}</span>
-        <div className="text-right">
-          <p className="text-sm font-bold tabular-nums">{formatarCentavos(valueCentavos)}</p>
-          <p className="text-[11px] text-slate-500 dark:text-slate-400">{percentage.toFixed(1)}% da receita</p>
-        </div>
+interface FatiaCategoria {
+  id: number | null;
+  nome: string;
+  centavos: number;
+}
+
+/** Maiores categorias do mês; o resto vira "Outras". Sem categoria = id null. */
+function fatiasPorCategoria(porCategoria: Record<number, number>, nomeDaCategoria: NomeDaCategoria): FatiaCategoria[] {
+  const fatias = Object.entries(porCategoria)
+    .map(([chave, centavos]) => {
+      const id = Number(chave) || null;
+      return { id, nome: id === null ? 'Sem categoria' : nomeDaCategoria(id) ?? 'Categoria removida', centavos };
+    })
+    .filter((f) => f.centavos > 0)
+    .sort((a, b) => b.centavos - a.centavos);
+
+  if (fatias.length <= MAX_CATEGORIAS_GRAFICO) return fatias;
+  const principais = fatias.slice(0, MAX_CATEGORIAS_GRAFICO - 1);
+  const resto = fatias.slice(MAX_CATEGORIAS_GRAFICO - 1).reduce((total, f) => total + f.centavos, 0);
+  return [...principais, { id: null, nome: 'Outras', centavos: resto }];
+}
+
+function BarraCategoria({ fatia, totalCentavos, cor, onClick }: { fatia: FatiaCategoria; totalCentavos: number; cor: string; onClick?: () => void }) {
+  const percentual = totalCentavos > 0 ? (fatia.centavos / totalCentavos) * 100 : 0;
+  const conteudo = (
+    <>
+      <div className="mb-1.5 flex items-end justify-between gap-3">
+        <span className="truncate text-sm font-semibold">{fatia.nome}</span>
+        <span className="shrink-0 text-right">
+          <span className="text-sm font-bold tabular-nums">{formatarCentavos(fatia.centavos)}</span>
+          <span className="ml-1.5 text-[11px] text-slate-500 tabular-nums dark:text-slate-400">{percentual.toFixed(0)}%</span>
+        </span>
       </div>
-      <div className="h-2 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800" role="progressbar" aria-label={`${title}: ${percentage.toFixed(1)}% da receita`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(Math.min(percentage, 100))}>
-        <div className={`h-full rounded-full ${color} transition-all`} style={{ width: `${Math.min(percentage, 100)}%` }} />
+      <div className="h-2 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800" aria-hidden="true">
+        <div className={`h-full rounded-full ${cor} transition-all`} style={{ width: `${Math.min(percentual, 100)}%` }} />
       </div>
-    </div>
+    </>
+  );
+  const rotulo = `${fatia.nome}: ${formatarCentavos(fatia.centavos)}, ${percentual.toFixed(0)}% das despesas`;
+  return onClick ? (
+    <button type="button" onClick={onClick} aria-label={`${rotulo}. Ver lançamentos`} className="block w-full rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500">
+      {conteudo}
+    </button>
+  ) : (
+    <div aria-label={rotulo}>{conteudo}</div>
   );
 }
 
@@ -148,11 +183,11 @@ function situacaoBusca(r: LancamentoBusca, mesHoje: string): string {
   return r.mes_referencia < mesHoje ? 'Vencida' : 'Pendente';
 }
 
-function LinhaBusca({ r, mesHoje, ultima, onAbrir }: { r: LancamentoBusca; mesHoje: string; ultima: boolean; onAbrir: () => void }) {
+function LinhaBusca({ r, mesHoje, ultima, onAbrir, nomeDaCategoria }: { r: LancamentoBusca; mesHoje: string; ultima: boolean; onAbrir: () => void; nomeDaCategoria: NomeDaCategoria }) {
   const receita = r.tipo === 'receita';
   const origem: OrigemCompromisso = r.fatura_id ? 'fatura' : r.recorrencia_id ? 'recorrente' : r.parcelamento_id ? 'parcela' : 'avulsa';
   const detalhes = [
-    receita ? 'Receita' : nomeCategoria(r.categoria_id) || 'Despesa',
+    receita ? 'Receita' : nomeDaCategoria(r.categoria_id) || 'Despesa',
     situacaoBusca(r, mesHoje),
     r.data_vencimento ? `vence ${formatarDataCurta(r.data_vencimento)}` : null,
   ].filter(Boolean).join(' · ');
@@ -189,8 +224,9 @@ interface SelecaoLinha {
   onAlternar: () => void;
 }
 
-function LinhaTransacao({ transacao, ultima, mesHoje, pagando, onEditar, onExcluir, onPagamento, selecao }: {
+function LinhaTransacao({ transacao, ultima, mesHoje, pagando, onEditar, onExcluir, onPagamento, selecao, nomeDaCategoria }: {
   transacao: Transacao;
+  nomeDaCategoria: NomeDaCategoria;
   ultima: boolean;
   mesHoje: string;
   pagando: boolean;
@@ -214,7 +250,7 @@ function LinhaTransacao({ transacao, ultima, mesHoje, pagando, onEditar, onExclu
   const rotuloQuitada = receita ? 'recebida' : 'paga';
 
   const detalhes = [
-    receita ? null : nomeCategoria(transacao.categoria_id) || 'Despesa',
+    receita ? null : nomeDaCategoria(transacao.categoria_id) || 'Despesa',
     noCartao ? 'No cartão' : null,
     ehRecorrente ? 'Recorrente' : ehParcela ? 'Parcela' : null,
     transacao.data_vencimento ? `vence ${formatarDataCurta(transacao.data_vencimento)}` : null,
@@ -369,7 +405,8 @@ function ordenarDespesas(lista: Transacao[]) {
 
 export default function Dashboard() {
   const app = useApp();
-  const { mostrar, versaoDados, notificarAlteracao, setMesSelecionado } = app;
+  const { mostrar, versaoDados, notificarAlteracao, setMesSelecionado, categorias } = app;
+  const nomeDaCategoria = useCallback((id: number | null) => nomeCategoria(categorias, id), [categorias]);
   const [mesAtual, setMesAtual] = useState(() => app.mesSelecionado);
   const [painel, setPainel] = useState<Painel | null>(null);
   const [loading, setLoading] = useState(true);
@@ -422,12 +459,14 @@ export default function Dashboard() {
 
   const textoBusca = normalizarBusca(filtro.texto);
   const buscaEmTodos = escopoBusca === 'todos' && textoBusca.length >= 2;
+  const idsCategoriasDaBusca = categorias.filter((c) => normalizarBusca(c.nome).includes(textoBusca)).map((c) => c.id);
+  const chaveCategoriasDaBusca = idsCategoriasDaBusca.join(',');
 
   useEffect(() => {
     if (!buscaEmTodos) return;
     let cancelado = false;
     const espera = window.setTimeout(() => {
-      buscarEmTodosOsMeses(textoBusca)
+      buscarEmTodosOsMeses(textoBusca, idsCategoriasDaBusca)
         .then((resultado) => !cancelado && setBuscaGlobal({ chave: textoBusca, resultado, erro: null }))
         .catch((error) => {
           console.error('Erro na busca:', error);
@@ -438,7 +477,9 @@ export default function Dashboard() {
       cancelado = true;
       window.clearTimeout(espera);
     };
-  }, [buscaEmTodos, textoBusca, versaoDados]);
+    // idsCategoriasDaBusca acompanha chaveCategoriasDaBusca.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [buscaEmTodos, textoBusca, versaoDados, chaveCategoriasDaBusca]);
 
   const irParaMes = (mes: string) => {
     if (mes === mesAtual) return;
@@ -455,15 +496,15 @@ export default function Dashboard() {
   const resumo = doMes?.resumo ?? null;
   const comFiltro = filtroAtivo(filtro);
   // Compras no cartão ficam agrupadas na fatura; só aparecem soltas na busca.
-  const listaReceitas = transacoes.filter((t) => t.tipo === 'receita' && lancamentoCorresponde(t, filtro, mesHoje));
-  const listaDespesas = ordenarDespesas(transacoes.filter((t) => t.tipo === 'despesa' && lancamentoCorresponde(t, filtro, mesHoje)));
+  const listaReceitas = transacoes.filter((t) => t.tipo === 'receita' && lancamentoCorresponde(t, filtro, mesHoje, nomeDaCategoria));
+  const listaDespesas = ordenarDespesas(transacoes.filter((t) => t.tipo === 'despesa' && lancamentoCorresponde(t, filtro, mesHoje, nomeDaCategoria)));
   const faturasVisiveis = (doMes?.faturasDoMes ?? []).filter((f) => faturaCorresponde(f, filtro));
   const totalResultados = listaDespesas.length + listaReceitas.length + faturasVisiveis.length;
   const comprasNoCartao = transacoes.filter((t) => t.fatura_id).length;
   const alterarFiltro = (parcial: Partial<FiltroLancamentos>) => setFiltro((atual) => ({ ...atual, ...parcial }));
 
   const buscaAtual = buscaEmTodos && buscaGlobal?.chave === textoBusca ? buscaGlobal : null;
-  const resultadosGlobais = (buscaAtual?.resultado?.resultados ?? []).filter((r) => lancamentoCorresponde(r, filtro, mesHoje));
+  const resultadosGlobais = (buscaAtual?.resultado?.resultados ?? []).filter((r) => lancamentoCorresponde(r, filtro, mesHoje, nomeDaCategoria));
   const gruposGlobais: { mes: string; itens: LancamentoBusca[] }[] = [];
   for (const r of resultadosGlobais) {
     const ultimo = gruposGlobais[gruposGlobais.length - 1];
@@ -530,7 +571,7 @@ export default function Dashboard() {
       setMarcandoLote(false);
     }
   };
-  const percentual = (valor: number) => (resumo && resumo.receitasCentavos > 0 ? (valor / resumo.receitasCentavos) * 100 : 0);
+  const fatias = resumo ? fatiasPorCategoria(resumo.porCategoria, nomeDaCategoria) : [];
   const maiorFuturo = Math.max(1, ...(painel?.futuros ?? []).map((m) => m.totalCentavos));
 
   const mesAnterior = adicionarMeses(mesAtual, -1);
@@ -564,6 +605,7 @@ export default function Dashboard() {
     }
     return lista.map((transacao, index) => (
       <LinhaTransacao
+        nomeDaCategoria={nomeDaCategoria}
         key={transacao.id}
         transacao={transacao}
         ultima={index === lista.length - 1}
@@ -811,21 +853,37 @@ export default function Dashboard() {
             <div className="mb-5 flex items-start justify-between gap-3">
               <div>
                 <h2 className="font-bold">Gastos por categoria</h2>
-                <p className="mt-1 text-xs leading-relaxed text-slate-500 dark:text-slate-400">Em relação às receitas do mês.</p>
+                <p className="mt-1 text-xs leading-relaxed text-slate-500 dark:text-slate-400">Parte de cada categoria nas despesas do mês. Toque para ver os lançamentos.</p>
               </div>
-              <span className="shrink-0 rounded-lg bg-slate-100 px-2 py-1 text-[10px] font-bold text-slate-500 dark:bg-slate-800 dark:text-slate-300">50 / 30 / 20</span>
+              <Link href="/categorias" className="shrink-0 text-xs font-bold text-emerald-700 hover:underline dark:text-emerald-400">
+                Categorias
+              </Link>
             </div>
-            <div className="space-y-5">
-              {CATEGORIAS.map((c) => (
-                <CategoryProgress
-                  key={c.id}
-                  title={c.nome}
-                  valueCentavos={resumo?.porCategoria[c.id] ?? 0}
-                  percentage={percentual(resumo?.porCategoria[c.id] ?? 0)}
-                  color={CORES_CATEGORIA[c.id]}
-                />
-              ))}
-            </div>
+            {carregandoMes ? (
+              <p className="py-4 text-center text-sm text-slate-500" role="status">Carregando...</p>
+            ) : fatias.length === 0 ? (
+              <p className="py-4 text-center text-sm text-slate-500 dark:text-slate-400">Nenhuma despesa neste mês.</p>
+            ) : (
+              <div className="space-y-4">
+                {fatias.map((f, indice) => (
+                  <BarraCategoria
+                    key={`${f.id ?? f.nome}`}
+                    fatia={f}
+                    totalCentavos={resumo?.despesasCentavos ?? 0}
+                    cor={f.nome === 'Outras' || f.id === null ? 'bg-slate-400' : CORES_BARRAS[indice % CORES_BARRAS.length]}
+                    onClick={
+                      f.id === null
+                        ? undefined
+                        : () => {
+                            setFiltro({ ...FILTRO_VAZIO, categoria: f.id as number });
+                            escolherAba('lancamentos');
+                            window.scrollTo({ top: 0, behavior: 'smooth' });
+                          }
+                    }
+                  />
+                ))}
+              </div>
+            )}
           </section>
         </div>
 
@@ -885,7 +943,7 @@ export default function Dashboard() {
                 </Chip>
               ))}
               <span className="w-px shrink-0 bg-slate-200 dark:bg-slate-800" aria-hidden="true" />
-              {CATEGORIAS.map((c) => (
+              {categorias.filter((c) => c.ativa || c.id === filtro.categoria).map((c) => (
                 <Chip
                   key={c.id}
                   ativo={filtro.categoria === c.id}
@@ -954,7 +1012,7 @@ export default function Dashboard() {
                   </div>
                   <ul className="overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
                     {grupo.itens.map((r, indice) => (
-                      <LinhaBusca key={r.id} r={r} mesHoje={mesHoje} ultima={indice === grupo.itens.length - 1} onAbrir={() => abrirResultado(grupo.mes)} />
+                      <LinhaBusca key={r.id} r={r} nomeDaCategoria={nomeDaCategoria} mesHoje={mesHoje} ultima={indice === grupo.itens.length - 1} onAbrir={() => abrirResultado(grupo.mes)} />
                     ))}
                   </ul>
                 </div>

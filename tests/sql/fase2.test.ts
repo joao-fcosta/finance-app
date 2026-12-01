@@ -210,7 +210,7 @@ describe('FASE 2 — isolamento e permissões', () => {
 
   it('cada usuário só vê e gera as próprias recorrências', async () => {
     const idA = await criarRecorrencia(b, A)
-    await criarRecorrencia(b, B, { nome: 'Academia', ate: '2026-11-30' })
+    await criarRecorrencia(b, B, { nome: 'Academia', ate: '2026-11-30', categoria: 12 })
 
     expect((await b.qComo(B, `select * from recorrencias`)).length).toBe(1)
     expect((await b.qComo(B, `select * from transacoes where recorrencia_id = $1`, [idA])).length).toBe(0)

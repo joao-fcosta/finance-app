@@ -4,10 +4,11 @@
  */
 
 import { compararMeses } from './meses'
-import { nomeCategoria, type StatusPagamento, type TipoTransacao } from './types'
+import type { StatusPagamento, TipoTransacao } from './types'
 
 export type SituacaoFiltro = 'todas' | 'pendentes' | 'quitadas'
-export type CategoriaFiltro = 0 | 1 | 2 | 3
+/** Id da categoria; 0 = todas. */
+export type CategoriaFiltro = number
 
 export interface FiltroLancamentos {
   texto: string
@@ -64,7 +65,13 @@ function pendente(t: LancamentoFiltravel, mesHoje: string): boolean {
  * O lançamento aparece com este filtro? Compras no cartão (pagas pela
  * fatura) só entram quando há texto buscado e nenhum filtro de situação.
  */
-export function lancamentoCorresponde(t: LancamentoFiltravel, f: FiltroLancamentos, mesHoje: string): boolean {
+export function lancamentoCorresponde(
+  t: LancamentoFiltravel,
+  f: FiltroLancamentos,
+  mesHoje: string,
+  /** Nome da categoria, para a busca por texto também achar por ela. */
+  nomeDaCategoria: (id: number | null) => string | null = () => null
+): boolean {
   const busca = normalizarBusca(f.texto)
 
   if (t.fatura_id && (busca === '' || f.situacao !== 'todas')) return false
@@ -75,7 +82,7 @@ export function lancamentoCorresponde(t: LancamentoFiltravel, f: FiltroLancament
   if (f.situacao === 'quitadas' && (t.fatura_id || !quitada(t))) return false
 
   if (busca) {
-    const alvo = normalizarBusca(`${t.nome} ${nomeCategoria(t.categoria_id) ?? ''}`)
+    const alvo = normalizarBusca(`${t.nome} ${nomeDaCategoria(t.categoria_id) ?? ''}`)
     if (!alvo.includes(busca)) return false
   }
 

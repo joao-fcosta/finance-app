@@ -29,7 +29,7 @@ O botão **+** da barra inferior abre Nova despesa, Nova receita, Compra no cart
 - *Saldo previsto:* receitas menos despesas.
 - Receitas, despesas, contas a pagar e faturas em aberto.
 - Próximos vencimentos (30 dias), com as contas vencidas em destaque.
-- Compromissos dos próximos 6 meses e gastos por categoria (50/30/20).
+- Compromissos dos próximos 6 meses e gastos por categoria (parte de cada uma nas despesas do mês; tocar abre os lançamentos dela).
 
 O mesmo valor nunca é contado duas vezes: as compras no cartão aparecem dentro da fatura, e o pagamento da fatura não vira uma nova despesa.
 
@@ -54,8 +54,8 @@ As ocorrências são geradas no servidor, sem duplicar, inclusive dos meses em q
 **Controle de pagamento:**
 Toda despesa pode ser marcada como paga e toda receita como recebida, com a data registrada. Se o valor foi diferente do previsto (ex.: conta de luz), basta tocar em "Valor diferente?" no aviso ou no ✓ de novo para informar o valor real ou desfazer. Tocou no ✓ sem querer? O aviso tem "Desfazer" (o mesmo vale para o pagamento de fatura). Para marcar várias de uma vez, use "Selecionar" em Lançamentos: dá para escolher uma a uma ou "Todas pendentes" (respeitando a busca e os filtros), e o aviso também permite desfazer. Despesas avulsas podem ter data de vencimento, que as coloca em Próximos vencimentos. Despesas anteriores a esse controle aparecem como "sem status": o sistema não presume que foram pagas.
 
-**Categorias financeiras:**
-Necessidades (50%), Estilo de Vida (30%) e Projetos e Poupança (20%).
+**Categorias cadastráveis:**
+Cada pessoa cria as próprias categorias de despesa (ex.: Mercado, Moradia, Pets), direto no formulário ("+ Nova") ou na tela *Categorias* (menu do perfil). Dá para renomear, arquivar (some das opções, mas o histórico continua) e excluir, movendo os lançamentos para outra categoria. Quem começa do zero recebe Moradia, Alimentação, Transporte, Saúde, Lazer, Educação e Outros.
 
 **Navegação mensal, tema claro e escuro, mobile first e login com Google.**
 
@@ -139,6 +139,7 @@ As migrations ficam em `supabase/migrations/` e devem ser aplicadas **em ordem**
 6. `20261201180000_fase6_remove_criar_recorrencia_v1.sql`
 7. `20261201210000_fase7_carregar_painel.sql`
 8. `20261202090000_fase8_buscar_lancamentos.sql`
+9. `20261202120000_fase9_categorias_do_usuario.sql`
 
 Pelo SQL Editor do Supabase, cole cada arquivo entre `BEGIN;` e `COMMIT;`. Elas verificam o esquema antes de alterar qualquer coisa, abortam se algo divergir, podem ser executadas mais de uma vez e não alteram dados existentes. O script `supabase/diagnostico_esquema.sql` (somente leitura) ajuda a conferir o banco antes.
 

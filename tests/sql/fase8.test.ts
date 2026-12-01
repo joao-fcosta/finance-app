@@ -64,7 +64,7 @@ describe('FASE 8 — buscar_lancamentos', () => {
 
   it('cada usuário só encontra os próprios lançamentos', async () => {
     await lancar(b, A, 'Academia', '2026-12')
-    await lancar(b, B, 'Academia B', '2026-12')
+    await lancar(b, B, 'Academia B', '2026-12', 11)
     expect((await buscar(b, A, 'academia')).map((l) => l.nome)).toEqual(['Academia'])
     expect((await buscar(b, B, 'academia')).map((l) => l.nome)).toEqual(['Academia B'])
   })

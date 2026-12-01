@@ -28,7 +28,7 @@ Supabase PostgreSQL
 ```text
 auth.users
    │
-   ├── categorias (1 Necessidades · 2 Estilo de vida · 3 Projetos e poupança)
+   ├── categorias (de cada usuário: nome único, ativa/arquivada; só despesas)
    │
    ├── parcelamentos ─────────────┐   valor_contratado (original) · valor_total (soma atual)
    ├── recorrencias ──────────────┤   regra de repetição + status + gerada_ate
@@ -127,6 +127,7 @@ Ficam em `supabase/migrations/` e devem ser aplicadas em ordem:
 | `20261201180000_fase6_remove_criar_recorrencia_v1.sql` | Remove `criar_recorrencia` (substituída por `criar_recorrencia_v2` na FASE 3) |
 | `20261201210000_fase7_carregar_painel.sql` | `carregar_painel`: gera as ocorrências e devolve transações do mês, faturas e pendentes em uma única chamada |
 | `20261202090000_fase8_buscar_lancamentos.sql` | `buscar_lancamentos`: busca pelo nome em todos os meses, sem diferenciar acentos |
+| `20261202120000_fase9_categorias_do_usuario.sql` | Categorias por usuário (fim da regra 50/30/20): cópia das globais para quem tinha dados, FKs compostas, RLS, `criar_categorias_padrao`, `categorias_com_uso`, `excluir_categoria` |
 
 Todas as migrations:
 - verificam os pré-requisitos e abortam sem alterar nada se algo divergir;

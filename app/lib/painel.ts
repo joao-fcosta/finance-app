@@ -72,7 +72,8 @@ export interface ResumoMes {
   disponivelCentavos: number
   contasPendentes: number
   faturasEmAbertoCentavos: number
-  porCategoria: Record<1 | 2 | 3, number>
+  /** Despesas por categoria (id → centavos); 0 = sem categoria. */
+  porCategoria: Record<number, number>
 }
 
 export function resumirMes(transacoes: TransacaoPainel[], faturasDoMes: FaturaPainel[]): ResumoMes {
@@ -83,7 +84,7 @@ export function resumirMes(transacoes: TransacaoPainel[], faturasDoMes: FaturaPa
   let pagoContas = 0
   let aPagarContas = 0
   let contasPendentes = 0
-  const porCategoria: Record<1 | 2 | 3, number> = { 1: 0, 2: 0, 3: 0 }
+  const porCategoria: Record<number, number> = {}
 
   for (const t of transacoes) {
     const v = valor(t)
@@ -96,7 +97,8 @@ export function resumirMes(transacoes: TransacaoPainel[], faturasDoMes: FaturaPa
     }
 
     despesas += v
-    if (t.categoria_id === 1 || t.categoria_id === 2 || t.categoria_id === 3) porCategoria[t.categoria_id] += v
+    const chave = t.categoria_id ?? 0
+    porCategoria[chave] = (porCategoria[chave] ?? 0) + v
 
     if (t.fatura_id) continue // paga pela fatura
 

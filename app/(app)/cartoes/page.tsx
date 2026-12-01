@@ -95,7 +95,7 @@ function ConteudoCartoes() {
   const cartaoId = params.get('id')
   const faturaId = params.get('fatura')
 
-  const { mostrar, notificarAlteracao, versaoDados, abrirLancamento } = useApp()
+  const { mostrar, notificarAlteracao, versaoDados, abrirLancamento, categorias } = useApp()
   const [cartoes, setCartoes] = useState<CartaoComResumo[]>([])
   const [loading, setLoading] = useState(true)
   const [erro, setErro] = useState<string | null>(null)
@@ -378,7 +378,7 @@ function ConteudoCartoes() {
                     <span className="block truncate text-sm font-semibold">{compra.nome}</span>
                     <span className="block text-xs text-slate-500 dark:text-slate-400">
                       {compra.data_compra ? formatarDataCurta(compra.data_compra) : ''}
-                      {nomeCategoria(compra.categoria_id) ? ` · ${nomeCategoria(compra.categoria_id)}` : ''}
+                      {nomeCategoria(categorias, compra.categoria_id) ? ` · ${nomeCategoria(categorias, compra.categoria_id)}` : ''}
                       {compra.recorrencia_id ? ' · recorrente' : ''}
                     </span>
                   </span>

@@ -47,11 +47,10 @@ describe('FASE 4 — políticas e privilégios', () => {
     }
   })
 
-  it('categorias: authenticated só lê', async () => {
-    expect((await b.qComo(A, `select id, nome from categorias order by id`)).length).toBe(3)
-    expect(await b.erro(() => b.qComo(A, `insert into categorias (nome) values ('x')`))).toMatch(/permission denied/)
-    expect(await b.erro(() => b.qComo(A, `update categorias set percentual_ideal = 0`))).toMatch(/permission denied/)
-    expect(await b.erro(() => b.qComo(A, `delete from categorias`))).toMatch(/permission denied/)
+  // Desde a FASE 9 cada usuário gerencia as próprias categorias (ver fase9.test.ts).
+  it('categorias: cada usuário só vê as próprias', async () => {
+    expect((await b.qComo<{ id: number }>(A, `select id from categorias order by id`)).map((c) => c.id)).toEqual([1, 2, 3])
+    expect((await b.qComo<{ id: number }>(B, `select id from categorias order by id`)).map((c) => c.id)).toEqual([11, 12, 13])
   })
 
   it('cada usuário só vê e altera as próprias transações', async () => {

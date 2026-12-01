@@ -70,7 +70,8 @@ describe('resumo do mês — sem contagem duplicada', () => {
   })
 
   it('distribui por categoria incluindo compras no cartão', () => {
-    expect(r.porCategoria).toEqual({ 1: 140000, 2: 20000, 3: 0 })
+    // (categoria 3 não tem gasto e não aparece; sem categoria iria para a chave 0)
+    expect(r.porCategoria).toEqual({ 1: 140000, 2: 20000 })
   })
 
   it('fatura totalmente paga zera o a pagar dela', () => {
