@@ -20,7 +20,7 @@ async function criarRecorrencia(
 ): Promise<string> {
   const c = { nome: 'Barbeiro', tipo: 'despesa', categoria: 2, valor: 50, frequencia: 'mensal', intervalo: 1, inicio: '2026-11-10', fim: null, ate: '2027-02-28', ...campos }
   const [{ id }] = await b.qComo<{ id: string }>(usuario,
-    `select criar_recorrencia($1, $2, $3, $4, $5, $6, $7::date, $8::date, $9::date) as id`,
+    `select criar_recorrencia_v2($1, $2, $3, $4, $5, $6, $7::date, $8::date, $9::date, null, null) as id`,
     [c.nome, c.tipo, c.categoria, c.valor, c.frequencia, c.intervalo, c.inicio, c.fim, c.ate])
   return id
 }

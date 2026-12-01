@@ -134,6 +134,7 @@ As migrations ficam em `supabase/migrations/` e devem ser aplicadas **em ordem**
 3. `20261119120000_fase3_cartoes_faturas.sql`
 4. `20261201120000_fase4_seguranca_e_integridade.sql`
 5. `20261201150000_fase5_resumo_faturas.sql`
+6. `20261201180000_fase6_remove_criar_recorrencia_v1.sql`
 
 Pelo SQL Editor do Supabase, cole cada arquivo entre `BEGIN;` e `COMMIT;`. Elas verificam o esquema antes de alterar qualquer coisa, abortam se algo divergir, podem ser executadas mais de uma vez e não alteram dados existentes. O script `supabase/diagnostico_esquema.sql` (somente leitura) ajuda a conferir o banco antes.
 
@@ -170,7 +171,7 @@ npm run build
 
 O projeto é publicado na **Vercel** a partir do GitHub (cada push na `main` gera um deploy). As variáveis `NEXT_PUBLIC_SUPABASE_URL` e `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` devem estar configuradas no projeto da Vercel, e o domínio da aplicação deve constar nas URLs permitidas do Supabase Auth.
 
-O código tolera banco com migrations ainda não aplicadas: as funcionalidades novas avisam que a migration está pendente, e o resto continua funcionando.
+O código assume todas as migrations aplicadas. Quando uma mudança depender de uma migration nova, aplique a migration **antes** do push na `main`.
 
 ---
 

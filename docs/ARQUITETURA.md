@@ -120,20 +120,16 @@ Ficam em `supabase/migrations/` e devem ser aplicadas em ordem:
 | `20261119120000_fase3_cartoes_faturas.sql` | `cartoes`, `faturas`, `pagamentos_fatura`, compras no crédito, recorrência no cartão |
 | `20261201120000_fase4_seguranca_e_integridade.sql` | Políticas por operação e privilégios mínimos em `transacoes`, `parcelamentos` e `categorias`; restrições de dados; índices das FKs compostas |
 | `20261201150000_fase5_resumo_faturas.sql` | `resumo_faturas` (totais de fatura somados no banco); compra e fatura sempre do mesmo cartão |
+| `20261201180000_fase6_remove_criar_recorrencia_v1.sql` | Remove `criar_recorrencia` (substituída por `criar_recorrencia_v2` na FASE 3) |
 
 Todas as migrations:
 - verificam os pré-requisitos e abortam sem alterar nada se algo divergir;
 - são idempotentes;
-- não removem colunas nem alteram dados existentes;
+- não removem colunas nem alteram dados existentes (a FASE 6 remove só uma função sem uso);
 - criam RLS e privilégios mínimos nas tabelas (`anon` sem acesso; `authenticated` sem `TRUNCATE`; a FASE 4 estende o padrão às tabelas originais);
 - revogam `EXECUTE` de `anon` nas funções.
 
-**Compatibilidade durante o deploy:** o código tolera banco com migrations faltando.
-- A consulta de transações tenta conjuntos menores de colunas.
-- A geração de ocorrências é ignorada se a função não existir.
-- As telas novas mostram "aplique a migration".
-
-Isso permite publicar o código antes de aplicar as migrations, sem quebrar o que já funcionava.
+**Ordem no deploy:** o código assume todas as migrations aplicadas (a camada de compatibilidade com bancos desatualizados foi removida). Quando uma mudança depender de uma migration nova, aplique a migration **antes** de publicar o código.
 
 ## 7. Testes
 

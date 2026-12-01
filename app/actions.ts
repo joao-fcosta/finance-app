@@ -81,55 +81,16 @@ interface ErroBanco {
 
 const MAX_PARCELAS = 120
 
-const SELECT_TRANSACAO_BASE = `
-  id,
-  nome,
-  mes_referencia,
-  valor_estimado,
-  valor_real,
-  tipo,
-  categoria_id,
-  parcelamento_id,
-  numero_parcela,
-  created_at
+const SELECT_TRANSACAO = `
+  id, nome, mes_referencia, valor_estimado, valor_real, tipo, categoria_id,
+  parcelamento_id, numero_parcela, created_at,
+  status_pagamento, pago_em, recorrencia_id, data_vencimento,
+  forma_pagamento, cartao_id, fatura_id, data_compra
 `
-
-const SELECT_TRANSACAO_FASE2 = `${SELECT_TRANSACAO_BASE}, status_pagamento, pago_em, recorrencia_id, data_vencimento`
-const SELECT_TRANSACAO = `${SELECT_TRANSACAO_FASE2}, forma_pagamento, cartao_id, fatura_id, data_compra`
-
-/** Campos que podem faltar se uma migration ainda não foi aplicada. */
-const CAMPOS_OPCIONAIS: Partial<Transacao> = {
-  status_pagamento: null,
-  pago_em: null,
-  recorrencia_id: null,
-  data_vencimento: null,
-  forma_pagamento: null,
-  cartao_id: null,
-  fatura_id: null,
-  data_compra: null,
-}
-
-/** Coluna inexistente: a migration da FASE 1 ainda não foi aplicada. */
-function colunaInexistente(error: ErroBanco) {
-  return (
-    error.code === '42703' ||
-    error.code === '42P01' ||
-    /status_pagamento|pago_em|valor_contratado|recorrencia|data_vencimento|forma_pagamento|cartao|fatura|data_compra/.test(error.message)
-  )
-}
-
-/** Função RPC inexistente. */
-function funcaoInexistente(error: ErroBanco) {
-  return error.code === '42883' || error.code === 'PGRST202'
-}
 
 /** Traduz erros do banco para mensagens seguras de exibir. */
 function mensagemDoBanco(error: ErroBanco, padrao: string) {
   console.error(padrao, error)
-
-  if (funcaoInexistente(error) || colunaInexistente(error)) {
-    return 'O banco de dados está desatualizado. Aplique a migration da FASE 1 no Supabase.'
-  }
 
   // Erros de regra de negócio lançados pelas funções RPC (raise exception
   // com errcode 22023) já têm mensagem pensada para o usuário.
@@ -147,11 +108,11 @@ function mensagemDoBanco(error: ErroBanco, padrao: string) {
     return `O valor excede o limite de ${formatarCentavos(MAX_CENTAVOS)}.`
   }
 
-  // foreign_key_violation: referência a parcelamento inexistente ou de
-  // outro usuário (FK composta parcelamento_id + usuario_id).
+  // foreign_key_violation: excluir cartão que ainda tem compras ou
+  // recorrências; ou referência a registro inexistente/de outro usuário.
   if (error.code === '23503') {
-    return /cartao/.test(error.message)
-      ? 'Este cartão tem compras registradas. Desative-o para mantê-lo no histórico.'
+    return /table "cartoes"/.test(error.message)
+      ? 'Este cartão tem compras ou recorrências registradas. Desative-o para mantê-lo no histórico.'
       : 'Registro relacionado não encontrado.'
   }
 
@@ -343,7 +304,7 @@ export async function adicionarTransacao(
         .update({ forma_pagamento: formaPagamento })
         .eq('parcelamento_id', data as string)
         .eq('usuario_id', user.id)
-      if (formaError && !colunaInexistente(formaError)) {
+      if (formaError) {
         console.error('Erro ao registrar a forma de pagamento do parcelamento:', formaError)
       }
     }
@@ -484,34 +445,19 @@ async function carregarTransacoesDoMes(
   usuarioId: string,
   mes: string
 ): Promise<Transacao[]> {
-  const consulta = (campos: string) =>
-    supabase
-      .from('transacoes')
-      .select(campos)
-      .eq('usuario_id', usuarioId)
-      .eq('mes_referencia', mes)
-      .order('created_at', { ascending: false })
+  const { data, error } = await supabase
+    .from('transacoes')
+    .select(SELECT_TRANSACAO)
+    .eq('usuario_id', usuarioId)
+    .eq('mes_referencia', mes)
+    .order('created_at', { ascending: false })
 
-  /*
-   * Compatibilidade: se alguma migration ainda não foi aplicada, a
-   * consulta com as colunas novas falha. Tentamos conjuntos menores de
-   * colunas e completamos os campos ausentes como desconhecidos — o app
-   * continua funcionando com o que o banco tiver.
-   */
-  let ultimoErro: ErroBanco | null = null
-  for (const campos of [SELECT_TRANSACAO, SELECT_TRANSACAO_FASE2, SELECT_TRANSACAO_BASE]) {
-    const { data, error } = await consulta(campos)
-
-    if (!error) {
-      return ((data ?? []) as unknown as Transacao[]).map((t) => ({ ...CAMPOS_OPCIONAIS, ...t }))
-    }
-
-    ultimoErro = error
-    if (!colunaInexistente(error)) break
+  if (error) {
+    console.error('Erro ao buscar transações:', error)
+    throw new Error('Não foi possível carregar suas transações.')
   }
 
-  console.error('Erro ao buscar transações:', ultimoErro)
-  throw new Error('Não foi possível carregar suas transações.')
+  return (data ?? []) as unknown as Transacao[]
 }
 
 /*
@@ -524,7 +470,7 @@ async function garantirOcorrencias(supabase: ClienteSupabase, mes: string) {
     p_ate: horizonteGeracao(mes, hoje()),
   })
 
-  if (error && !funcaoInexistente(error)) {
+  if (error) {
     console.error('Erro ao gerar ocorrências recorrentes:', error)
   }
 }
@@ -562,12 +508,7 @@ export async function buscarParcelamentos(): Promise<ParcelamentoComParcelas[]> 
 
   if (error) {
     console.error('Erro ao buscar parcelamentos:', error)
-
-    throw new Error(
-      colunaInexistente(error)
-        ? 'O banco de dados está desatualizado. Aplique a migration da FASE 1 no Supabase.'
-        : 'Não foi possível carregar seus parcelamentos.'
-    )
+    throw new Error('Não foi possível carregar seus parcelamentos.')
   }
 
   return (data ?? []) as unknown as ParcelamentoComParcelas[]
@@ -794,16 +735,11 @@ export async function criarRecorrencia(
       p_gerar_ate: horizonteGeracao(mes > dataInicio.slice(0, 7) ? mes : dataInicio.slice(0, 7), hoje()),
     }
 
-    let { data, error } = await supabase.rpc('criar_recorrencia_v2', {
+    const { data, error } = await supabase.rpc('criar_recorrencia_v2', {
       ...parametros,
       p_forma_pagamento: forma,
       p_cartao_id: forma === 'credito' ? dados.cartaoId : null,
     })
-
-    // Banco ainda sem a FASE 3: usa a versão anterior (sem cartão).
-    if (error && funcaoInexistente(error) && forma !== 'credito') {
-      ;({ data, error } = await supabase.rpc('criar_recorrencia', parametros))
-    }
 
     if (error) {
       return { ok: false, erro: mensagemDoBanco(error, 'Não foi possível criar a recorrência.') }
@@ -828,11 +764,7 @@ export async function buscarRecorrencias(): Promise<Recorrencia[]> {
 
   if (error) {
     console.error('Erro ao buscar recorrências:', error)
-    throw new Error(
-      colunaInexistente(error)
-        ? 'O banco de dados está desatualizado. Aplique a migration da FASE 2 no Supabase.'
-        : 'Não foi possível carregar suas recorrências.'
-    )
+    throw new Error('Não foi possível carregar suas recorrências.')
   }
 
   return (data ?? []) as unknown as Recorrencia[]
@@ -993,11 +925,7 @@ export async function buscarCartoes(): Promise<CartaoComResumo[]> {
   const erro = cartoes.error ?? resumo.erro
   if (erro) {
     console.error('Erro ao buscar cartões:', erro)
-    throw new Error(
-      colunaInexistente(erro) || funcaoInexistente(erro)
-        ? 'O banco de dados está desatualizado. Aplique as migrations pendentes no Supabase.'
-        : 'Não foi possível carregar seus cartões.'
-    )
+    throw new Error('Não foi possível carregar seus cartões.')
   }
 
   // Toda compra no crédito está em uma fatura do mesmo cartão (FK da
@@ -1262,7 +1190,7 @@ export async function desfazerPagamentoFatura(pagamentoId: string): Promise<Resu
   }, 'Não foi possível desfazer o pagamento.')
 }
 
-/** Lista simples dos cartões (formulários e rótulos). Sem FASE 3: vazia. */
+/** Lista simples dos cartões (formulários e rótulos). Em caso de erro: vazia. */
 export async function listarCartoes(): Promise<Cartao[]> {
   const { supabase, user } = await obterContexto()
 
@@ -1273,7 +1201,7 @@ export async function listarCartoes(): Promise<Cartao[]> {
     .order('nome', { ascending: true })
 
   if (error) {
-    if (!colunaInexistente(error)) console.error('Erro ao listar cartões:', error)
+    console.error('Erro ao listar cartões:', error)
     return []
   }
 
@@ -1333,16 +1261,13 @@ export async function buscarPainel(mesReferencia: string): Promise<Painel> {
       .lte('mes_referencia', adicionarMeses(mesHoje, 6)),
   ])
 
-  // Sem resumo_faturas o painel omitiria as faturas e mostraria totais
-  // errados: melhor avisar que falta aplicar a migration.
-  if (resumoFaturas.erro && funcaoInexistente(resumoFaturas.erro)) {
-    console.error('Função resumo_faturas ausente:', resumoFaturas.erro)
-    throw new Error('O banco de dados está desatualizado. Aplique as migrations pendentes no Supabase.')
-  }
+  // Sem as faturas os totais do mês sairiam errados: melhor falhar.
   if (resumoFaturas.erro) {
     console.error('Erro ao buscar faturas do painel:', resumoFaturas.erro)
+    throw new Error('Não foi possível carregar o painel.')
   }
-  if (pendentesConsulta.error && !colunaInexistente(pendentesConsulta.error)) {
+  // Os compromissos são só a lista de próximos vencimentos: segue sem eles.
+  if (pendentesConsulta.error) {
     console.error('Erro ao buscar compromissos do painel:', pendentesConsulta.error)
   }
 
