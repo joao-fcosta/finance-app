@@ -1194,14 +1194,18 @@ export async function buscarFatura(faturaId: string): Promise<FaturaDetalhada | 
 }
 
 /** Pagamento total ou parcial. Não cria despesa. */
-export async function pagarFatura(faturaId: string, valorCentavos: number, dataPagamento: string): Promise<Resultado> {
+export async function pagarFatura(
+  faturaId: string,
+  valorCentavos: number,
+  dataPagamento: string
+): Promise<Resultado<{ pagamentoId: string }>> {
   return executar(async () => {
     const { supabase } = await obterContexto()
 
     const valor = validarCentavos(valorCentavos)
     const data = validarData(dataPagamento, 'Informe a data do pagamento.')
 
-    const { error } = await supabase.rpc('pagar_fatura', {
+    const { data: pagamentoId, error } = await supabase.rpc('pagar_fatura', {
       p_fatura_id: faturaId,
       p_valor: centavosParaReais(valor),
       p_data: data,
@@ -1211,7 +1215,7 @@ export async function pagarFatura(faturaId: string, valorCentavos: number, dataP
       return { ok: false, erro: mensagemDoBanco(error, 'Não foi possível registrar o pagamento.') }
     }
 
-    return { ok: true, mensagem: 'Pagamento da fatura registrado.' }
+    return { ok: true, mensagem: 'Pagamento da fatura registrado.', dados: { pagamentoId: pagamentoId as string } }
   }, 'Não foi possível registrar o pagamento.')
 }
 

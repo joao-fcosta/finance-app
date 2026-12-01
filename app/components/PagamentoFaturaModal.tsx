@@ -21,7 +21,8 @@ export default function PagamentoFaturaModal({
   titulo: string
   restanteCentavos: number
   onClose: () => void
-  onSalvo: (mensagem: string) => void
+  /** Recebe também o id do pagamento criado (para "Desfazer"). */
+  onSalvo: (mensagem: string, pagamentoId?: string) => void
 }) {
   const [valorCentavos, setValorCentavos] = useState(restanteCentavos)
   const [data, setData] = useState(() => hoje())
@@ -51,7 +52,7 @@ export default function PagamentoFaturaModal({
     setErro(null)
     try {
       const resultado = await pagarFatura(faturaId, valorCentavos, data)
-      if (resultado.ok) onSalvo(resultado.mensagem)
+      if (resultado.ok) onSalvo(resultado.mensagem, resultado.dados?.pagamentoId)
       else setErro(resultado.erro)
     } catch (error) {
       console.error(error)

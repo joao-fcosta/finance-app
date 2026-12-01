@@ -66,7 +66,7 @@ export function useOperacoesTransacao({
 }: {
   /** Chamado após uma operação bem-sucedida (para recarregar dados). */
   onConcluido: () => void
-  mostrarMensagem: (texto: string, tipo?: 'sucesso' | 'erro', acao?: AcaoToast) => void
+  mostrarMensagem: (texto: string, tipo?: 'sucesso' | 'erro', acoes?: AcaoToast | AcaoToast[]) => void
 }) {
   const [dialogo, setDialogo] = useState<Dialogo | null>(null)
   const [processando, setProcessando] = useState(false)
@@ -99,25 +99,50 @@ export function useOperacoesTransacao({
     [mostrarMensagem, onConcluido]
   )
 
+  /** Desfaz o pagamento/recebimento pelo aviso (sem diálogo). */
+  const desfazerPagamento = useCallback(
+    async (id: string) => {
+      setPagandoId(id)
+      try {
+        const resultado = await definirPagamento(id, false)
+        if (resultado.ok) {
+          mostrarMensagem(resultado.mensagem)
+          onConcluido()
+        } else {
+          mostrarMensagem(resultado.erro, 'erro')
+        }
+      } catch (error) {
+        console.error(error)
+        mostrarMensagem('Não foi possível desfazer.', 'erro')
+      } finally {
+        setPagandoId(null)
+      }
+    },
+    [mostrarMensagem, onConcluido]
+  )
+
   const marcarComoPaga = useCallback(
     async (alvo: AlvoOperacao) => {
       setPagandoId(alvo.id)
       try {
         const resultado = await definirPagamento(alvo.id, true)
         if (resultado.ok) {
+          const acoes: AcaoToast[] = [
+            // Toque errado no ✓: volta a ficar pendente na hora.
+            { rotulo: 'Desfazer', onClick: () => void desfazerPagamento(alvo.id) },
+          ]
           // Atalho para informar o valor real (ex.: conta de luz).
-          const acao: AcaoToast | undefined =
-            alvo.valor_estimado !== undefined
-              ? {
-                  rotulo: 'Valor diferente?',
-                  onClick: () =>
-                    setDialogo({
-                      tipo: 'pagamento',
-                      alvo: { ...alvo, status_pagamento: 'pago', pago_em: resultado.dados?.pagoEm ?? null },
-                    }),
-                }
-              : undefined
-          mostrarMensagem(resultado.mensagem, 'sucesso', acao)
+          if (alvo.valor_estimado !== undefined) {
+            acoes.push({
+              rotulo: 'Valor diferente?',
+              onClick: () =>
+                setDialogo({
+                  tipo: 'pagamento',
+                  alvo: { ...alvo, status_pagamento: 'pago', pago_em: resultado.dados?.pagoEm ?? null },
+                }),
+            })
+          }
+          mostrarMensagem(resultado.mensagem, 'sucesso', acoes)
           onConcluido()
         } else {
           mostrarMensagem(resultado.erro, 'erro')
@@ -129,7 +154,7 @@ export function useOperacoesTransacao({
         setPagandoId(null)
       }
     },
-    [mostrarMensagem, onConcluido]
+    [mostrarMensagem, onConcluido, desfazerPagamento]
   )
 
   /** Marca como paga direto; se já paga, abre o ajuste de valor/desfazer. */

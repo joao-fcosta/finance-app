@@ -41,7 +41,7 @@ export interface OpcoesLancamento {
 }
 
 interface ContextoApp {
-  mostrar: (texto: string, tipo?: 'sucesso' | 'erro', acao?: AcaoToast) => void
+  mostrar: (texto: string, tipo?: 'sucesso' | 'erro', acoes?: AcaoToast | AcaoToast[]) => void
   abrirLancamento: (opcoes?: OpcoesLancamento) => void
   /** Informa que dados mudaram; as telas recarregam. */
   notificarAlteracao: () => void

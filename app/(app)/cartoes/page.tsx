@@ -518,9 +518,13 @@ function ConteudoCartoes() {
           titulo={`${cartaoDaFatura?.nome ?? 'Cartão'} · ${formatarMesCurto(fatura.mes_referencia)}`}
           restanteCentavos={restanteFaturaCentavos(fatura)}
           onClose={() => setPagando(false)}
-          onSalvo={(mensagem) => {
+          onSalvo={(mensagem, pagamentoId) => {
             setPagando(false)
-            mostrar(mensagem)
+            mostrar(
+              mensagem,
+              'sucesso',
+              pagamentoId ? { rotulo: 'Desfazer', onClick: () => void executar(() => desfazerPagamentoFatura(pagamentoId)) } : undefined
+            )
             notificarAlteracao()
           }}
         />
